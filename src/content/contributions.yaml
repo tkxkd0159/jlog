@@ -3,46 +3,167 @@
 #   category: open-source | talk | publication
 #   featured: true  → eligible for "Highlighted Contributions" on Home (max 3)
 #   draft: true     → excluded from the build
-#
-# Staged rollout: /contributions/ and its nav item only appear once at least
-# one entry has `draft: false`. The entries below are TEMPLATES. Replace the
-# URLs and text with real work, then flip `draft` to false.
 
-- id: example-upstream-pr
+# ---------------------------------------------------------------------------
+# Open Source
+# ---------------------------------------------------------------------------
+
+- id: opensearch-ignore-archived-settings
   category: open-source
-  title: "Example: Reduce native memory usage for HNSW graph loading"
-  url: https://github.com/your-org/your-repo/pull/1234
-  venue: your-org/your-repo
-  date: 2026-09-01
-  description: "One line on the problem, the change, and the measured effect."
-  links:
-    - label: RFC
-      url: https://github.com/your-org/your-repo/issues/1200
-  tags: [vector-search]
+  title: "Ignore archived settings when validating cluster settings updates"
+  url: https://github.com/opensearch-project/OpenSearch/pull/23240
+  venue: opensearch-project/OpenSearch
+  date: 2026-12-15
+  description: "Fixed SettingsUpdater validation to skip preserved archived.* keys on both transient and persistent update paths, preventing legacy settings left behind after version upgrades or plugin removals from blocking PUT /_cluster/settings requests."
+  tags: [opensearch, distributed-systems, java]
   featured: true
-  draft: true
+  draft: false
 
-- id: example-talk
-  category: talk
-  title: "Example: Operating Vector Search at Scale"
-  url: https://example.com/talk
-  venue: "Conference Name 2026"
-  date: 2026-10-15
-  description: "What the talk covered and who it was for."
-  links:
-    - label: Slides
-      url: https://example.com/slides.pdf
-    - label: Video
-      url: https://example.com/video
+- id: mongodb-resolve-srv-fqdn
+  category: open-source
+  title: "Harden SRV parent-domain validation and normalize trailing-dot FQDNs"
+  url: https://github.com/mongodb-js/resolve-mongodb-srv/pull/6
+  venue: mongodb-js/resolve-mongodb-srv
+  date: 2025-12-04
+  description: "Replaced heuristic regex suffix checks in MongoDB's DNS SRV resolver with structured multi-level domain validation, normalizing trailing-dot FQDNs and blocking TLD-only suffix matches against DNS SRV redirection."
+  tags: [mongodb, dns, security, typescript]
   featured: true
-  draft: true
+  draft: false
 
-- id: example-publication
-  category: publication
-  title: "Example: Engineering blog post or paper title"
-  url: https://example.com/post
-  venue: "Company Engineering Blog"
-  date: 2026-06-20
-  description: "Abstract in one sentence."
+- id: finschia-sdk-core
+  category: open-source
+  title: "Core L1 modules, cross-chain asset bridge, rollup DA, and gRPC server architecture"
+  url: https://github.com/Finschia/finschia-sdk/pulls?q=is%3Apr+author%3Atkxkd0159+is%3Amerged
+  venue: Finschia/finschia-sdk
+  date: 2024-07-11
+  description: "Authored 48 merged PRs across Finschia's blockchain SDK, including the x/fbridge cross-chain bridge module with role-based access control, rollup Data Availability and State Commitment Chain modules, concurrent grpc-gateway refactoring, and state-machine determinism fixes."
+  links:
+    - label: "x/fbridge (#1347)"
+      url: https://github.com/Finschia/finschia-sdk/pull/1347
+    - label: "gRPC & Server Refactor (#1418)"
+      url: https://github.com/Finschia/finschia-sdk/pull/1418
+    - label: "Rollup SCC (#1100)"
+      url: https://github.com/Finschia/finschia-sdk/pull/1100
+  tags: [distributed-systems, blockchain, go, grpc]
   featured: false
-  draft: true
+  draft: false
+
+- id: ostracon-consensus-ibc
+  category: open-source
+  title: "VRF-based BFT consensus, IBC relayer compatibility, and event-query parsing"
+  url: https://github.com/Finschia/ostracon/pulls?q=is%3Apr+author%3Atkxkd0159+is%3Amerged
+  venue: Finschia/ostracon
+  date: 2024-06-19
+  description: "Contributed to Ostracon (Tendermint-derived BFT consensus engine with VRF proposer election), aligning protobuf public-key registration with tendermint-rs for IBC relayer compatibility and fixing the PEG event-query parser for escaped string literals."
+  links:
+    - label: "IBC PubKey Compatibility (#762)"
+      url: https://github.com/Finschia/ostracon/pull/762
+    - label: "Event Query Parser (#774)"
+      url: https://github.com/Finschia/ostracon/pull/774
+  tags: [consensus, distributed-systems, go]
+  featured: false
+  draft: false
+
+- id: hermes-ibc-relayer
+  category: open-source
+  title: "Fault-tolerant IBC block event sourcing and pull-mode CometBFT compatibility"
+  url: https://github.com/informalsystems/hermes/pulls?q=is%3Apr+author%3Atkxkd0159+is%3Amerged
+  venue: informalsystems/hermes
+  date: 2024-03-22
+  description: "Added bounded retry-and-advance recovery when event sourcing encounters unparseable blocks on customized Cosmos SDK chains, and propagated compat_mode in hermes listen pull subscriptions for CometBFT 0.34 compatibility."
+  links:
+    - label: "PR #3906"
+      url: https://github.com/informalsystems/hermes/pull/3906
+    - label: "PR #3911"
+      url: https://github.com/informalsystems/hermes/pull/3911
+  tags: [distributed-systems, ibc, rust]
+  featured: false
+  draft: false
+
+- id: cosmos-sdk-offline-mode
+  category: open-source
+  title: "Enforce offline transaction signing without unintended node RPC queries"
+  url: https://github.com/cosmos/cosmos-sdk/pull/15123
+  venue: cosmos/cosmos-sdk
+  date: 2023-02-23
+  description: "Fixed client transaction preparation so --offline strictly skips live AccountRetriever RPC calls when account-number and sequence flags are supplied, and reported a gaskv iterator gas-accounting discrepancy."
+  links:
+    - label: "Issue #15109"
+      url: https://github.com/cosmos/cosmos-sdk/issues/15109
+    - label: "gaskv Issue #15854"
+      url: https://github.com/cosmos/cosmos-sdk/issues/15854
+  tags: [distributed-systems, blockchain, go]
+  featured: false
+  draft: false
+
+# ---------------------------------------------------------------------------
+# Publications & Patents
+# ---------------------------------------------------------------------------
+
+- id: patent-dapp-fee-reduction
+  category: publication
+  title: "Method of Reducing Smart Contract Fee of DApp"
+  url: https://patents.google.com/patent/US11893579B2/en
+  venue: "Patent · KR 10-2021-0141288 · US 17/668,748 (IP-2022-0002-US, Granted US 11,893,579 B2)"
+  date: 2024-02-06
+  description: "Event-driven computation offloading method that decouples heavy smart-contract execution from user requests via a cross-validated off-chain compute server, reducing DApp user transaction fees to a constant minimal event-emission gas cost."
+  links:
+    - label: "KR Patent (10-2021-0141288)"
+      url: https://patents.google.com/patent/KR102610011B1/en
+    - label: "Related Paper"
+      url: https://doi.org/10.1016/j.jii.2022.100411
+  tags: [patent, blockchain, evm, distributed-systems]
+  featured: true
+  draft: false
+
+- id: paper-ethereum-dapp-offloading
+  category: publication
+  title: "Efficient Computation Offloading for Ethereum DApps"
+  url: https://doi.org/10.1016/j.jii.2022.100411
+  venue: "Journal of Industrial Information Integration (Elsevier), Vol. 31, 100411"
+  date: 2023-02-01
+  description: "Seongjoon Park, Jaeseung Lee, and Hwangnam Kim. Designed an event-driven off-chain computation offloading architecture and formal EVM gas model that cuts smart-contract gas consumption by up to 83% compared to Oracle-based implementations while bounding user fees to constant event emission."
+  links:
+    - label: "US Patent (11,893,579 B2)"
+      url: https://patents.google.com/patent/US11893579B2/en
+  tags: [blockchain, evm, offloading, distributed-systems]
+  featured: false
+  draft: false
+
+- id: thesis-dag-energy-trading
+  category: publication
+  title: "Integrated Energy Trading Platform Combined with DAG-Based Adaptive Distributed Ledger and Smart Grid"
+  url: https://github.com/tkxkd0159/energyDAG
+  venue: "Master's Thesis, Korea University"
+  date: 2022-02-01
+  description: "Jaeseung Lee. Designed a vertex-based DAG distributed ledger and Proof of Adaptive Authority (PoAA) consensus protocol with IPFS-anchored trading proposals and AMI-backed delivery verification for real-time P2P micro-energy trading (~0.157 s confirmation latency across 20 validator nodes)."
+  tags: [distributed-systems, consensus, dag, smart-grid]
+  featured: false
+  draft: false
+
+- id: paper-blockchain-dq
+  category: publication
+  title: "DQ: Two Approaches to Measure the Degree of Decentralization of Blockchain"
+  url: https://doi.org/10.1016/j.icte.2021.08.008
+  venue: "ICT Express (Elsevier), Vol. 7, Issue 3, pp. 278–282"
+  date: 2021-09-01
+  description: "Jaeseung Lee, Byungheon Lee, Jaeyoung Jung, Hojun Shim, and Hwangnam Kim. Formulated two reproducible quantitative indices—censorship resistance via Lorenz-curve concentration of hash power and stake, and geographical diversity via normalized cross-country node dispersion—to evaluate real-world decentralization in Bitcoin and Ethereum."
+  tags: [blockchain, decentralization, distributed-systems]
+  featured: false
+  draft: false
+
+- id: paper-uav-core-expulsion
+  category: publication
+  title: "Expulsing UAV's Core-System in Emergency Circumstances"
+  url: https://github.com/tkxkd0159/UAV-Ejection-System
+  venue: "7th International Conference on Next Generation Computing (ICNGC 2020)"
+  date: 2020-12-01
+  description: "Jaeseung Lee, Seongjoon Park, and Hwangnam Kim. Designed and flight-tested a modular avionics ejection system and state-based fault detection algorithm (Dutch roll, divergence, stall, and link loss) with compact 28-byte Zigbee telemetry to recover high-cost core electronics via parachute during fixed-wing UAV failures."
+  links:
+    - label: "Demo Video"
+      url: https://youtube.com/playlist?list=PLVsE_OuyZRwvuSJ-2Kydu3HX_Iqsn1pvZ
+    - label: "WINE Lab"
+      url: https://wine.korea.ac.kr/publications
+  tags: [embedded-systems, uav, fault-tolerance]
+  featured: false
+  draft: false

@@ -4,12 +4,12 @@
  * under `socials` so there is a single source of truth.
  */
 export const PROFILE = {
-  name: "jsl",
+  name: "Jace (Jaeseung) Lee",
   headline: "Senior Software Engineer",
   focusAreas: [
     "Distributed Systems",
-    "Search & Retrieval",
-    "AI Infrastructure",
-    "Platform Engineering",
+    "DBaaS & Storage",
+    "AI & RAG Infrastructure",
+    "Platform & Reliability",
   ],
 } as const;
