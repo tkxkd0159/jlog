@@ -1,0 +1,66 @@
+---
+/**
+ * /projects/ — Engineering case studies index.
+ *
+ * Implemented as a rest route so the page is only emitted when at least one
+ * published project exists (staged rollout: no placeholder pages, no sitemap
+ * entry). `index: undefined` maps to `/projects/` itself.
+ */
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Main from "@/components/Main.astro";
+import Footer from "@/components/Footer.astro";
+import ProjectCard from "@/components/ProjectCard.astro";
+import { PROJECT_TYPES } from "@/content.config";
+import { getSortedProjects, PROJECT_TYPE_LABELS } from "@/utils/projects";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+export async function getStaticPaths() {
+  const projects = await getSortedProjects();
+  return projects.length > 0 ? [{ params: { index: undefined } }] : [];
+}
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const projects = await getSortedProjects();
+const groups = PROJECT_TYPES.map(type => ({
+  type,
+  label: PROJECT_TYPE_LABELS[type],
+  projects: projects.filter(({ data }) => data.type === type),
+})).filter(group => group.projects.length > 0);
+// Only label groups when both professional and personal work exist.
+const showGroupHeadings = groups.length > 1;
+---
+
+<Layout title={`${t.pages.projectsTitle} | ${config.site.title}`}>
+  <Header />
+
+  <Breadcrumb />
+
+  <Main pageTitle={t.pages.projectsTitle} pageDesc={t.pages.projectsDesc}>
+    {
+      groups.map(group => (
+        <section id={group.type} class="mb-6">
+          {showGroupHeadings && (
+            <h2 class="mt-8 text-xl font-semibold tracking-wide">
+              {group.label}
+            </h2>
+          )}
+          <ul>
+            {group.projects.map(project => (
+              <ProjectCard
+                variant={showGroupHeadings ? "h3" : "h2"}
+                {...project}
+              />
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </Main>
+
+  <Footer />
+</Layout>

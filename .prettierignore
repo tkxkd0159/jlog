@@ -1,0 +1,19 @@
+# Ignore everything
+/*
+
+# Except these files & folders
+!/src
+!/public
+!/.github
+!tsconfig.json
+!astro.config.ts
+!package.json
+!.prettierrc
+!eslint.config.js
+!README.md
+!.vscode
+
+# Ignore MDX files
+*.mdx
+# Markdown content: Prettier treats `*`/`_` inside inline math ($S^*$) as emphasis and corrupts it.
+src/content/

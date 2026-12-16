@@ -1,0 +1,150 @@
+---
+import { getCollection } from "astro:content";
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Main from "@/components/Main.astro";
+import Card from "@/components/Card.astro";
+import Footer from "@/components/Footer.astro";
+import { getSortedPosts } from "@/utils/getSortedPosts";
+import {
+  POST_TYPE_DESCRIPTIONS,
+  POST_TYPE_LABELS,
+  POST_TYPE_ORDER,
+} from "@/utils/postTypes";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+// Single list + client-side filtering. Pagination and in-page filtering don't
+// compose; the archive page covers the long-tail chronological view.
+const posts = getSortedPosts(await getCollection("posts"));
+
+// Staged rollout: a tab only appears once its type has at least one post.
+const tabs = [
+  {
+    value: "all",
+    label: t.pages.postsFilterAll,
+    count: posts.length,
+    description: "",
+  },
+  ...POST_TYPE_ORDER.map(type => ({
+    value: type,
+    label: POST_TYPE_LABELS[type],
+    count: posts.filter(({ data }) => data.type === type).length,
+    description: POST_TYPE_DESCRIPTIONS[type],
+  })).filter(tab => tab.count > 0),
+];
+---
+
+<Layout title={`${t.pages.postsTitle} | ${config.site.title}`}>
+  <Header />
+
+  <Breadcrumb />
+
+  <Main pageTitle={t.pages.postsTitle} pageDesc={t.pages.postsDesc}>
+    {
+      tabs.length > 2 && (
+        <div
+          id="post-filters"
+          role="group"
+          aria-label={t.pages.postsFilterLabel}
+          class="flex flex-wrap gap-2"
+        >
+          {tabs.map(tab => (
+            <button
+              type="button"
+              data-filter={tab.value}
+              data-description={tab.description}
+              aria-pressed={tab.value === "all" ? "true" : "false"}
+              aria-controls="post-list"
+              class:list={[
+                "border-border rounded-md border px-3 py-1 text-sm font-medium transition-colors",
+                "hover:border-accent hover:text-accent",
+                "aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-foreground",
+              ]}
+            >
+              {tab.label}
+              <span class="ms-1 opacity-70">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+      )
+    }
+    <p
+      id="post-filter-description"
+      class="text-muted-foreground mt-3 min-h-6 text-sm"
+      aria-live="polite"
+    >
+    </p>
+    <ul id="post-list">
+      {posts.map(post => <Card {...post} />)}
+    </ul>
+  </Main>
+
+  <Footer />
+</Layout>
+
+<script>
+  function initPostFilters() {
+    const group = document.querySelector<HTMLElement>("#post-filters");
+    const list = document.querySelector<HTMLElement>("#post-list");
+    const description = document.querySelector<HTMLElement>(
+      "#post-filter-description"
+    );
+    if (!group || !list) return;
+
+    const buttons = Array.from(
+      group.querySelectorAll<HTMLButtonElement>("button[data-filter]")
+    );
+    const items = Array.from(
+      list.querySelectorAll<HTMLElement>(":scope > li[data-post-type]")
+    );
+    const valid = new Set(buttons.map(b => b.dataset.filter));
+
+    function apply(requested: string, updateUrl: boolean) {
+      const filter = valid.has(requested) ? requested : "all";
+
+      for (const button of buttons) {
+        const active = button.dataset.filter === filter;
+        button.setAttribute("aria-pressed", String(active));
+        if (active && description) {
+          description.textContent = button.dataset.description ?? "";
+        }
+      }
+      for (const item of items) {
+        item.hidden = filter !== "all" && item.dataset.postType !== filter;
+      }
+
+      if (updateUrl) {
+        const url = new URL(window.location.href);
+        if (filter === "all") url.searchParams.delete("type");
+        else url.searchParams.set("type", filter);
+        history.replaceState(history.state, "", url);
+        storeBackUrl();
+      }
+    }
+
+    // Let the post page's "Go back" button return to the filtered list.
+    function storeBackUrl() {
+      const { pathname, search } = window.location;
+      sessionStorage.setItem("backUrl", pathname + search);
+    }
+
+    group.addEventListener("click", event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-filter]"
+      );
+      if (button?.dataset.filter) apply(button.dataset.filter, true);
+    });
+
+    const initial = new URLSearchParams(window.location.search).get("type");
+    apply(initial ?? "all", false);
+    // Deferred so it wins over Main's page-load handler (pathname only).
+    setTimeout(storeBackUrl);
+  }
+
+  document.addEventListener("astro:page-load", initPostFilters);
+</script>

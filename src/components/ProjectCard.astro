@@ -1,0 +1,37 @@
+---
+import { formatTimeline, getProjectUrl, type Project } from "@/utils/projects";
+import { toTransitionName } from "@/utils/toTransitionName";
+
+type Props = {
+  variant?: "h2" | "h3";
+} & Project;
+
+const { variant: Heading = "h2", id, data } = Astro.props;
+const { title, role, org, impact, domains, startDate, endDate } = data;
+---
+
+<li class="my-6">
+  <a
+    href={getProjectUrl(id, Astro.currentLocale)}
+    class:list={[
+      "text-accent inline-block text-lg font-medium",
+      "decoration-dashed underline-offset-4 hover:underline",
+      "focus-visible:no-underline focus-visible:underline-offset-0",
+    ]}
+  >
+    <Heading transition:name={toTransitionName(`project-${id}`)}>
+      {title}
+    </Heading>
+  </a>
+  {
+    domains.length > 0 && (
+      <p class="text-muted-foreground text-sm italic">{domains.join(" · ")}</p>
+    )
+  }
+  <p class="text-muted-foreground mt-1 text-sm">
+    <span class="text-foreground font-medium">{role}</span>
+    <span aria-hidden="true"> · </span>{org}
+    <span aria-hidden="true"> · </span>{formatTimeline(startDate, endDate)}
+  </p>
+  <p class="mt-1">{impact}</p>
+</li>

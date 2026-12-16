@@ -1,0 +1,71 @@
+---
+import IconExternalLink from "@/assets/icons/IconExternalLink.svg";
+import {
+  CONTRIBUTION_SECTIONS,
+  formatContributionDate,
+  type Contribution,
+} from "@/utils/contributions";
+
+type Props = {
+  entry: Contribution;
+  /** Show the category label (used on Home, where categories are mixed). */
+  showCategory?: boolean;
+  headingLevel?: "h3" | "h4";
+};
+
+const {
+  entry,
+  showCategory = false,
+  headingLevel: Heading = "h3",
+} = Astro.props;
+const { title, url, date, venue, description, links, category } = entry.data;
+---
+
+<li class="my-5">
+  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+    {
+      showCategory && (
+        <span class="text-accent border-accent/40 inline-block rounded border px-1.5 py-px text-xs font-medium whitespace-nowrap">
+          {CONTRIBUTION_SECTIONS[category].title}
+        </span>
+      )
+    }
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="text-accent inline-flex items-center gap-1 text-lg font-medium decoration-dashed underline-offset-4 hover:underline"
+    >
+      <Heading>{title}</Heading>
+      <IconExternalLink
+        class="size-4 flex-none opacity-70"
+        aria-hidden="true"
+      />
+      <span class="sr-only">(opens in a new tab)</span>
+    </a>
+  </div>
+  <p class="text-muted-foreground text-sm">
+    {venue && <span>{venue}</span>}
+    {venue && <span aria-hidden="true"> · </span>}
+    <time datetime={date.toISOString()}>{formatContributionDate(date)}</time>
+  </p>
+  {description && <p class="mt-1">{description}</p>}
+  {
+    links.length > 0 && (
+      <ul class="mt-1 flex flex-wrap gap-x-4 text-sm">
+        {links.map(link => (
+          <li>
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hover:text-accent underline decoration-dashed underline-offset-4"
+            >
+              {link.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+</li>

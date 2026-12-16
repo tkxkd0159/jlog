@@ -1,0 +1,171 @@
+---
+import { getCollection } from "astro:content";
+import { getRelativeLocaleUrl } from "astro:i18n";
+import IconArrowRight from "@/assets/icons/IconArrowRight.svg";
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import Card from "@/components/Card.astro";
+import ProjectCard from "@/components/ProjectCard.astro";
+import ContributionItem from "@/components/ContributionItem.astro";
+import ContactLinks from "@/components/ContactLinks.astro";
+import { getSelectedPosts } from "@/utils/getSortedPosts";
+import { getFeaturedProjects } from "@/utils/projects";
+import { getHighlightedContributions } from "@/utils/contributions";
+import { useTranslations } from "@/i18n";
+import { PROFILE } from "@/profile";
+import config from "@/config";
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+// Caps per spec: 2 projects, 3 posts, 3 contributions.
+const featuredProjects = await getFeaturedProjects(2);
+const selectedPosts = getSelectedPosts(
+  await getCollection("posts"),
+  config.posts.perIndex
+);
+const highlightedContributions = await getHighlightedContributions(3);
+
+const sections = [
+  featuredProjects.length > 0 && "projects",
+  selectedPosts.length > 0 && "posts",
+  highlightedContributions.length > 0 && "contributions",
+].filter(Boolean);
+const isLast = (name: string) => sections.at(-1) === name;
+
+const homePath = getRelativeLocaleUrl(locale, "");
+---
+
+<Layout>
+  <Header />
+  <main
+    id="main-content"
+    data-layout="index"
+    data-home-path={homePath}
+    class="app-layout my-1"
+  >
+    <section id="hero" class="border-border border-b pt-8 pb-8 sm:pt-12">
+      <h1 class="text-3xl font-bold sm:text-5xl">
+        Hi, I'm {PROFILE.name}.
+      </h1>
+      <p class="mt-3 text-xl font-medium sm:text-2xl">{PROFILE.headline}</p>
+      <p class="text-muted-foreground mt-3">
+        {
+          PROFILE.focusAreas.map((area, i) => (
+            <>
+              {i > 0 && <span aria-hidden="true"> · </span>}
+              <span class="whitespace-nowrap">{area}</span>
+            </>
+          ))
+        }
+      </p>
+      <ContactLinks class="mt-6" />
+    </section>
+
+    {
+      featuredProjects.length > 0 && (
+        <section
+          id="featured-projects"
+          class:list={[
+            "pt-10 pb-4",
+            { "border-border border-b": !isLast("projects") },
+          ]}
+        >
+          <div class="flex items-baseline justify-between gap-4">
+            <h2 class="text-2xl font-semibold tracking-wide">
+              {t.home.featuredProjects}
+            </h2>
+            <a
+              href={getRelativeLocaleUrl(locale, "projects")}
+              class="hover:text-accent inline-flex items-center gap-1 text-sm whitespace-nowrap"
+            >
+              {t.home.allProjects}
+              <IconArrowRight
+                class="size-4 rtl:-rotate-180"
+                aria-hidden="true"
+              />
+            </a>
+          </div>
+          <ul>
+            {featuredProjects.map(project => (
+              <ProjectCard variant="h3" {...project} />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    {
+      selectedPosts.length > 0 && (
+        <section
+          id="selected-writing"
+          class:list={[
+            "pt-10 pb-4",
+            { "border-border border-b": !isLast("posts") },
+          ]}
+        >
+          <div class="flex items-baseline justify-between gap-4">
+            <h2 class="text-2xl font-semibold tracking-wide">
+              {t.home.selectedWriting}
+            </h2>
+            <a
+              href={getRelativeLocaleUrl(locale, "posts")}
+              class="hover:text-accent inline-flex items-center gap-1 text-sm whitespace-nowrap"
+            >
+              {t.home.allPosts}
+              <IconArrowRight
+                class="size-4 rtl:-rotate-180"
+                aria-hidden="true"
+              />
+            </a>
+          </div>
+          <ul>
+            {selectedPosts.map(post => (
+              <Card variant="h3" {...post} />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    {
+      highlightedContributions.length > 0 && (
+        <section id="highlighted-contributions" class="pt-10 pb-4">
+          <div class="flex items-baseline justify-between gap-4">
+            <h2 class="text-2xl font-semibold tracking-wide">
+              {t.home.highlightedContributions}
+            </h2>
+            <a
+              href={getRelativeLocaleUrl(locale, "contributions")}
+              class="hover:text-accent inline-flex items-center gap-1 text-sm whitespace-nowrap"
+            >
+              {t.home.allContributions}
+              <IconArrowRight
+                class="size-4 rtl:-rotate-180"
+                aria-hidden="true"
+              />
+            </a>
+          </div>
+          <ul>
+            {highlightedContributions.map(entry => (
+              <ContributionItem entry={entry} showCategory />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+  </main>
+  <Footer />
+</Layout>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const indexLayout = (document.querySelector("#main-content") as HTMLElement)
+      ?.dataset;
+    const baseRoot = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+    if (indexLayout?.layout) {
+      sessionStorage.setItem("backUrl", indexLayout.homePath ?? baseRoot);
+    }
+  });
+</script>

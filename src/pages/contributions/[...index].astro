@@ -1,0 +1,83 @@
+---
+/**
+ * /contributions/ — one flat page with anchor-linked sections
+ * (#open-source, #talks, #publications).
+ *
+ * Rest route so the page only exists once a published entry exists (staged
+ * rollout). Empty sections are omitted. Split a category into its own subpage
+ * only after it exceeds 5 substantive entries.
+ */
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Main from "@/components/Main.astro";
+import Footer from "@/components/Footer.astro";
+import ContributionItem from "@/components/ContributionItem.astro";
+import { getContributionSections } from "@/utils/contributions";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+export async function getStaticPaths() {
+  const sections = await getContributionSections();
+  return sections.length > 0 ? [{ params: { index: undefined } }] : [];
+}
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const sections = await getContributionSections();
+---
+
+<Layout title={`${t.pages.contributionsTitle} | ${config.site.title}`}>
+  <Header />
+
+  <Breadcrumb />
+
+  <Main
+    pageTitle={t.pages.contributionsTitle}
+    pageDesc={t.pages.contributionsDesc}
+  >
+    {
+      sections.length > 1 && (
+        <nav aria-label="Sections" class="mb-4">
+          <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {sections.map(({ anchor, title, entries }) => (
+              <li>
+                <a
+                  href={`#${anchor}`}
+                  class="hover:text-accent underline decoration-dashed underline-offset-4"
+                >
+                  #{anchor}
+                </a>
+                <span class="text-muted-foreground ms-1">
+                  ({entries.length})
+                </span>
+                <span class="sr-only">{title}</span>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+
+    {
+      sections.map(({ anchor, title, description, entries }) => (
+        <section id={anchor} class="border-border border-t pt-6 pb-2">
+          <h2 class="text-2xl font-semibold tracking-wide">
+            <a href={`#${anchor}`} class="hover:text-accent">
+              {title}
+            </a>
+          </h2>
+          <p class="text-muted-foreground mt-1 text-sm italic">{description}</p>
+          <ul>
+            {entries.map(entry => (
+              <ContributionItem entry={entry} />
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </Main>
+
+  <Footer />
+</Layout>

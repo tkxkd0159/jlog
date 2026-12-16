@@ -1,0 +1,66 @@
+---
+import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
+import timezone from "dayjs/plugin/timezone";
+import IconCalendar from "@/assets/icons/IconCalendar.svg";
+import config from "@/config";
+import { useTranslations } from "@/i18n";
+import { resolveTimezone } from "@/utils/resolveTimezone";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+type Props = {
+  class?: string;
+  size?: "sm" | "lg";
+  pubDatetime: string | Date;
+  timezone?: string;
+  updatedDatetime?: string | Date | null;
+};
+
+const {
+  pubDatetime,
+  updatedDatetime,
+  size = "sm",
+  class: className = "",
+  timezone: postTimezone,
+} = Astro.props;
+
+const t = useTranslations(Astro.currentLocale);
+const tz = resolveTimezone(postTimezone ?? config.site.timezone);
+
+const published = dayjs(pubDatetime).tz(tz);
+const updated =
+  updatedDatetime && dayjs(updatedDatetime).isAfter(dayjs(pubDatetime))
+    ? dayjs(updatedDatetime).tz(tz)
+    : undefined;
+
+const format = (d: dayjs.Dayjs) => d.format("D MMM, YYYY");
+const textSize = ["text-sm", { "sm:text-base": size === "lg" }];
+---
+
+<div
+  class:list={[
+    "text-muted-foreground flex flex-wrap items-center gap-x-2",
+    className,
+  ]}
+>
+  <IconCalendar
+    class:list={[
+      "inline-block size-6 min-w-5.5",
+      { "scale-90": size === "sm" },
+    ]}
+    aria-hidden="true"
+  />
+  <time class:list={textSize} datetime={published.toISOString()}>
+    {format(published)}
+  </time>
+  {
+    updated && (
+      <span class:list={textSize}>
+        <span aria-hidden="true">·</span> {t.post.updatedAt}{" "}
+        <time datetime={updated.toISOString()}>{format(updated)}</time>
+      </span>
+    )
+  }
+</div>

@@ -1,0 +1,191 @@
+---
+import { render } from "astro:content";
+import { getRelativeLocaleUrl } from "astro:i18n";
+import IconChevronLeft from "@/assets/icons/IconChevronLeft.svg";
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Footer from "@/components/Footer.astro";
+import Tag from "@/components/Tag.astro";
+import LinkButton from "@/components/LinkButton.astro";
+import ArticleAssets from "@/components/ArticleAssets.astro";
+import PostToc from "@/components/toc/PostToc.astro";
+import BackToTopButton from "@/components/toc/BackToTopButton.astro";
+import {
+  formatTimeline,
+  getProjectSlug,
+  getProjectUrl,
+  getSortedProjects,
+  PROJECT_TYPE_LABELS,
+  type Project,
+} from "@/utils/projects";
+import { slugifyStr } from "@/utils/slugify";
+import { toTransitionName } from "@/utils/toTransitionName";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+export async function getStaticPaths() {
+  const projects = await getSortedProjects();
+  return projects.map(project => ({
+    params: { slug: getProjectSlug(project.id) },
+    props: { project },
+  }));
+}
+
+type Props = { project: Project };
+
+const { project } = Astro.props;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+
+const {
+  title,
+  description,
+  type,
+  org,
+  role,
+  impact,
+  startDate,
+  endDate,
+  stack,
+  outcomes,
+  tags,
+  ogImage: initOgImage,
+  canonicalURL,
+  hideToc,
+} = project.data;
+
+const { Content, headings } = await render(project);
+const tocHeadings = config.features.toc && !hideToc ? headings : [];
+
+let ogImageUrl: string | undefined;
+if (typeof initOgImage === "string") {
+  ogImageUrl = initOgImage;
+} else if (initOgImage?.src) {
+  ogImageUrl = initOgImage.src;
+} else if (config.features.dynamicOgImage) {
+  ogImageUrl = `${getProjectUrl(project.id, locale).replace(/\/+$/, "")}/index.png`;
+}
+const ogImage = ogImageUrl
+  ? new URL(ogImageUrl, Astro.url.origin).href
+  : undefined;
+
+// Overview & TL;DR metadata header.
+const meta = [
+  { label: "Role", value: role },
+  { label: "Organization", value: org },
+  { label: "Timeline", value: formatTimeline(startDate, endDate) },
+  ...(stack.length > 0
+    ? [{ label: "Core Stack", value: stack.join(", ") }]
+    : []),
+];
+const keyOutcomes = outcomes.length > 0 ? outcomes : [impact];
+---
+
+<Layout
+  title={`${title} | ${t.pages.projectsTitle} | ${config.site.title}`}
+  {description}
+  {ogImage}
+  {canonicalURL}
+>
+  <Fragment slot="head">
+    <meta property="article:section" content="Case Study" />
+  </Fragment>
+
+  <Header />
+
+  <div class="app-layout flex items-center justify-start">
+    <LinkButton
+      href={getRelativeLocaleUrl(locale, "projects")}
+      class="focus-outline hover:text-foreground/75 -ms-2 mt-8 mb-2"
+    >
+      <IconChevronLeft class="inline-block size-6 rtl:rotate-180" />
+      <span>{t.pages.projectsBack}</span>
+    </LinkButton>
+  </div>
+
+  <main id="main-content" class="app-layout" data-pagefind-body>
+    <p class="text-muted-foreground mb-2 text-sm">
+      Case study · {PROJECT_TYPE_LABELS[type]}
+    </p>
+    <h1
+      style={{ viewTransitionName: toTransitionName(`project-${project.id}`) }}
+      class="text-accent inline-block text-2xl font-bold sm:text-3xl"
+    >
+      {title}
+    </h1>
+    <p class="mt-2 text-lg">{description}</p>
+
+    <section
+      aria-label="Project summary"
+      class="border-border bg-muted/30 mt-6 rounded-md border p-4 sm:p-5"
+    >
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+        {
+          meta.map(({ label, value }) => (
+            <div>
+              <dt class="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                {label}
+              </dt>
+              <dd class="mt-0.5">{value}</dd>
+            </div>
+          ))
+        }
+        <div class="sm:col-span-2">
+          <dt
+            class="text-muted-foreground text-xs font-medium tracking-wide uppercase"
+          >
+            Key Outcomes
+          </dt>
+          <dd class="mt-1">
+            <ul class="marker:text-accent list-disc space-y-1 ps-5">
+              {keyOutcomes.map(outcome => <li>{outcome}</li>)}
+            </ul>
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <div class="post-body mt-8">
+      <PostToc headings={tocHeadings} />
+      <article id="article" class="app-prose max-w-app w-full">
+        <Content />
+      </article>
+      <ArticleAssets />
+    </div>
+
+    <hr class="my-8 border-dashed" />
+
+    <BackToTopButton headings={tocHeadings} />
+
+    {
+      tags.length > 0 && (
+        <ul class="mb-8 flex flex-wrap gap-4" data-pagefind-ignore>
+          {tags.map(tag => (
+            <Tag tag={slugifyStr(tag)} tagName={tag} size="sm" />
+          ))}
+        </ul>
+      )
+    }
+  </main>
+
+  <Footer />
+</Layout>
+
+<script is:inline data-astro-rerun>
+  // Heading anchor links, mirroring post pages.
+  for (const heading of document.querySelectorAll(
+    "#article :is(h2, h3, h4, h5, h6)"
+  )) {
+    if (heading.querySelector(".heading-link")) continue;
+    heading.classList.add("group");
+    const link = document.createElement("a");
+    link.className =
+      "heading-link ms-2 no-underline opacity-75 md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100";
+    link.href = "#" + heading.id;
+    const span = document.createElement("span");
+    span.ariaHidden = "true";
+    span.innerText = "#";
+    link.appendChild(span);
+    heading.appendChild(link);
+  }
+</script>

@@ -1,0 +1,48 @@
+# Contributions: one flat list, grouped on /contributions/ by `category`.
+#
+#   category: open-source | talk | publication
+#   featured: true  → eligible for "Highlighted Contributions" on Home (max 3)
+#   draft: true     → excluded from the build
+#
+# Staged rollout: /contributions/ and its nav item only appear once at least
+# one entry has `draft: false`. The entries below are TEMPLATES. Replace the
+# URLs and text with real work, then flip `draft` to false.
+
+- id: example-upstream-pr
+  category: open-source
+  title: "Example: Reduce native memory usage for HNSW graph loading"
+  url: https://github.com/your-org/your-repo/pull/1234
+  venue: your-org/your-repo
+  date: 2026-09-01
+  description: "One line on the problem, the change, and the measured effect."
+  links:
+    - label: RFC
+      url: https://github.com/your-org/your-repo/issues/1200
+  tags: [vector-search]
+  featured: true
+  draft: true
+
+- id: example-talk
+  category: talk
+  title: "Example: Operating Vector Search at Scale"
+  url: https://example.com/talk
+  venue: "Conference Name 2026"
+  date: 2026-10-15
+  description: "What the talk covered and who it was for."
+  links:
+    - label: Slides
+      url: https://example.com/slides.pdf
+    - label: Video
+      url: https://example.com/video
+  featured: true
+  draft: true
+
+- id: example-publication
+  category: publication
+  title: "Example: Engineering blog post or paper title"
+  url: https://example.com/post
+  venue: "Company Engineering Blog"
+  date: 2026-06-20
+  description: "Abstract in one sentence."
+  featured: false
+  draft: true

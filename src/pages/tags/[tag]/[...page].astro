@@ -1,0 +1,95 @@
+---
+import { getCollection } from "astro:content";
+import type { GetStaticPathsOptions } from "astro";
+import Layout from "@/layouts/Layout.astro";
+import Header from "@/components/Header.astro";
+import Main from "@/components/Main.astro";
+import Breadcrumb from "@/components/Breadcrumb.astro";
+import Card from "@/components/Card.astro";
+import ProjectCard from "@/components/ProjectCard.astro";
+import Footer from "@/components/Footer.astro";
+import Pagination from "@/components/Pagination.astro";
+import { getUniqueTags } from "@/utils/getUniqueTags";
+import { getSortedPosts } from "@/utils/getSortedPosts";
+import { getSortedProjects } from "@/utils/projects";
+import { slugifyAll } from "@/utils/slugify";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+export async function getStaticPaths({ paginate }: GetStaticPathsOptions) {
+  const posts = await getCollection("posts", ({ data }) => !data.draft);
+  const projects = await getSortedProjects();
+  const tags = getUniqueTags(posts, projects);
+
+  return tags.flatMap(({ tag, tagName }) => {
+    const tagPosts = getSortedPosts(
+      posts.filter(({ data }) => slugifyAll(data.tags).includes(tag))
+    );
+    // Projects are few; list them above the paginated posts on page 1.
+    const tagProjects = projects.filter(({ data }) =>
+      slugifyAll(data.tags).includes(tag)
+    );
+
+    return paginate(tagPosts, {
+      params: { tag },
+      props: { tagName, tagProjects },
+      pageSize: config.posts.perPage,
+    });
+  });
+}
+
+const { page, tagName, tagProjects } = Astro.props;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+const showProjects = page.currentPage === 1 && tagProjects.length > 0;
+const showHeadings = showProjects && page.data.length > 0;
+---
+
+<Layout title={`${t.pages.tagTitle}: ${tagName} | ${config.site.title}`}>
+  <Header />
+
+  <Breadcrumb />
+
+  <Main
+    pageTitle={`${t.pages.tagTitle}: ${tagName}`}
+    pageDesc={`${t.pages.tagDesc} "${tagName}".`}
+  >
+    {
+      showProjects && (
+        <section>
+          {showHeadings && (
+            <h2 class="mt-6 text-xl font-semibold tracking-wide">
+              {t.pages.tagProjects}
+            </h2>
+          )}
+          <ul>
+            {tagProjects.map(project => (
+              <ProjectCard variant={showHeadings ? "h3" : "h2"} {...project} />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+    {
+      page.data.length > 0 && (
+        <section>
+          {showHeadings && (
+            <h2 class="mt-6 text-xl font-semibold tracking-wide">
+              {t.pages.tagPosts}
+            </h2>
+          )}
+          <ul>
+            {page.data.map(data => (
+              <Card variant={showHeadings ? "h3" : "h2"} {...data} />
+            ))}
+          </ul>
+        </section>
+      )
+    }
+  </Main>
+
+  <Pagination {page} />
+
+  <Footer noMarginTop={page.lastPage > 1} />
+</Layout>

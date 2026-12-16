@@ -1,0 +1,21 @@
+---
+/**
+ * Include once on pages that render Markdown/MDX bodies (posts, projects).
+ * - KaTeX stylesheet + fonts (bundled, no CDN) for remark-math/rehype-katex.
+ * - Mermaid renderer (lazy; no-op on pages without diagrams).
+ * Expressive Code injects its own CSS/JS automatically.
+ */
+import "katex/dist/katex.min.css";
+---
+
+<noscript>
+  <style>
+    pre.mermaid {
+      visibility: visible !important;
+    }
+  </style>
+</noscript>
+
+<script>
+  import "@/scripts/mermaid";
+</script>

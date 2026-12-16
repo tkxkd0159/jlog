@@ -1,0 +1,25 @@
+---
+import { POST_TYPE_LABELS, type PostType } from "@/utils/postTypes";
+
+type Props = {
+  type: PostType;
+  /** When set, the badge links to e.g. the filtered post list. */
+  href?: string;
+  class?: string;
+};
+
+const { type, href, class: className } = Astro.props;
+const Tag = href ? "a" : "span";
+---
+
+<Tag
+  href={href}
+  class:list={[
+    "text-accent border-accent/40 inline-block rounded border px-1.5 py-px text-xs font-medium whitespace-nowrap",
+    { "hover:border-accent": href },
+    className,
+  ]}
+  data-post-type={type}
+>
+  {POST_TYPE_LABELS[type]}
+</Tag>

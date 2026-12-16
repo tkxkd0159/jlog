@@ -1,0 +1,69 @@
+---
+import IconFileText from "@/assets/icons/IconFileText.svg";
+import IconMail from "@/assets/icons/socials/mail.svg";
+import IconLinkedin from "@/assets/icons/socials/linkedin.svg";
+import IconGithub from "@/assets/icons/socials/github.svg";
+import { getAssetPath } from "@/utils/withBase";
+import { hasResume, RESUME_FILE } from "@/utils/siteSections";
+import config from "@/config";
+
+type Props = { class?: string };
+
+const { class: className } = Astro.props;
+
+const social = (name: string) => config.socials.find(s => s.name === name);
+
+// Spec order: Resume (PDF) · Email · LinkedIn · GitHub.
+const links = [
+  hasResume() && {
+    label: "Resume (PDF)",
+    href: getAssetPath(RESUME_FILE),
+    Icon: IconFileText,
+    download: true,
+  },
+  social("mail") && {
+    label: "Email",
+    href: social("mail")!.url,
+    Icon: IconMail,
+  },
+  social("linkedin") && {
+    label: "LinkedIn",
+    href: social("linkedin")!.url,
+    Icon: IconLinkedin,
+    external: true,
+  },
+  social("github") && {
+    label: "GitHub",
+    href: social("github")!.url,
+    Icon: IconGithub,
+    external: true,
+  },
+].filter(link => !!link);
+---
+
+{
+  links.length > 0 && (
+    <ul
+      class:list={["flex flex-wrap items-center gap-2", className]}
+      aria-label="Contact and resume"
+    >
+      {links.map(({ label, href, Icon, ...rest }) => (
+        <li>
+          <a
+            href={href}
+            download={"download" in rest ? "" : undefined}
+            target={"external" in rest ? "_blank" : undefined}
+            rel={"external" in rest ? "noopener noreferrer me" : undefined}
+            class:list={[
+              "border-border inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium",
+              "hover:border-accent hover:text-accent transition-colors",
+            ]}
+          >
+            <Icon class="size-4" aria-hidden="true" />
+            {label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}

@@ -1,0 +1,61 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import { getRelativeLocaleUrl } from "astro:i18n";
+import { getAssetPath } from "@/utils/withBase";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
+
+type Props = {
+  noMarginTop?: boolean;
+} & HTMLAttributes<"footer">;
+
+const { noMarginTop = false, class: className, ...attrs } = Astro.props;
+
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
+const currentYear = new Date().getFullYear();
+
+// Secondary navigation: Tags · Archives · RSS.
+const links = [
+  { href: getRelativeLocaleUrl(locale, "tags"), label: t.nav.tags },
+  config.features.showArchives && {
+    href: getRelativeLocaleUrl(locale, "archives"),
+    label: t.nav.archives,
+  },
+  { href: getAssetPath("rss.xml"), label: t.footer.rss },
+].filter(link => !!link);
+---
+
+<footer
+  class:list={["app-layout", { "mt-auto": !noMarginTop }, className]}
+  {...attrs}
+>
+  <div
+    class="border-border text-muted-foreground flex flex-col items-center justify-between gap-2 border-t py-6 text-sm sm:flex-row sm:py-4"
+  >
+    <span>
+      {`${t.footer.copyright} © ${currentYear} ${config.site.author}`}
+    </span>
+    <nav aria-label="Secondary">
+      <ul class="flex items-center">
+        {
+          links.map(({ href, label }, i) => (
+            <li class="flex items-center">
+              {i > 0 && (
+                <span aria-hidden="true" class="px-2">
+                  ·
+                </span>
+              )}
+              <a
+                href={href}
+                class="hover:text-accent underline-offset-4 hover:underline"
+              >
+                {label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+</footer>

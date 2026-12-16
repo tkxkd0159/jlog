@@ -1,0 +1,159 @@
+@plugin "@tailwindcss/typography";
+
+@layer base {
+  /* ===== Override default Tailwind Typography styles ===== */
+  .app-prose {
+    @apply prose;
+
+    h1,
+    h2,
+    h3,
+    h4,
+    th {
+      @apply text-foreground mb-3;
+    }
+
+    h3 {
+      @apply italic;
+    }
+
+    p,
+    strong,
+    ol,
+    ul,
+    table {
+      @apply text-foreground;
+    }
+
+    /* Plain figures only; Expressive Code uses <figcaption> for frame titles. */
+    figcaption:where(:not(.expressive-code *)) {
+      @apply text-foreground opacity-75;
+    }
+
+    a {
+      @apply text-foreground hover:text-accent wrap-break-word decoration-dashed underline-offset-4 focus-visible:no-underline;
+    }
+
+    ul {
+      @apply overflow-x-clip;
+    }
+
+    li {
+      @apply marker:text-accent;
+    }
+
+    hr {
+      @apply border-border;
+    }
+
+    img {
+      @apply border-border mx-auto border;
+    }
+
+    img[role="button"] {
+      @apply cursor-zoom-in;
+
+      &:focus-visible {
+        @apply outline-2 outline-offset-2 outline-dashed;
+      }
+    }
+
+    table {
+      th,
+      td {
+        @apply border-border border p-2;
+      }
+
+      th {
+        @apply py-1.5;
+      }
+
+      th[align="center"],
+      td[align="center"] {
+        text-align: center;
+      }
+
+      th[align="right"],
+      td[align="right"] {
+        text-align: right;
+      }
+
+      th[align="left"],
+      td[align="left"] {
+        text-align: left;
+      }
+    }
+
+    .table-wrapper {
+      @apply outline-accent my-7 overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dashed;
+
+      table {
+        @apply my-0;
+      }
+    }
+
+    code {
+      @apply before:content-none after:content-none;
+    }
+
+    /* Inline code only — block code is styled by Expressive Code. */
+    :not(pre) > code {
+      @apply bg-muted/75 text-foreground rounded p-1 wrap-break-word;
+    }
+
+    blockquote {
+      @apply border-s-accent/80 wrap-break-word opacity-80;
+    }
+
+    details:not(.callout) {
+      @apply text-foreground inline-block cursor-pointer select-none [&_p]:hidden [&_ul]:my-0!;
+    }
+
+    summary {
+      @apply focus-visible:outline-accent focus-visible:no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dashed;
+    }
+
+    pre {
+      @apply focus-visible:outline-accent focus-visible:border-transparent focus-visible:outline-2 focus-visible:outline-dashed;
+    }
+  }
+
+  /* ===== Code blocks: Expressive Code (see ec.config.mjs) ===== */
+  .app-prose .expressive-code {
+    @apply my-6;
+  }
+
+  /* ===== Math: KaTeX (remark-math + rehype-katex) ===== */
+  .app-prose .katex {
+    font-size: 1.1em;
+  }
+
+  .app-prose .katex-display {
+    @apply text-foreground my-6 overflow-x-auto overflow-y-hidden py-1;
+  }
+
+  /* ===== Diagrams: Mermaid (remarkMermaid + src/scripts/mermaid.ts) ===== */
+  pre.mermaid {
+    @apply my-8 flex justify-center overflow-x-auto bg-transparent p-0 text-center;
+    /* Hide raw source until rendered; <noscript> in ArticleAssets reveals it. */
+    visibility: hidden;
+  }
+
+  pre.mermaid[data-processed] {
+    visibility: visible;
+  }
+
+  pre.mermaid svg {
+    @apply h-auto max-w-full;
+  }
+
+  /* Invalid diagram: show the source with a hint instead of a blank gap. */
+  pre.mermaid[data-error] {
+    @apply border-accent block rounded border border-dashed p-3 text-start font-mono text-sm whitespace-pre-wrap;
+  }
+
+  pre.mermaid[data-error]::before {
+    @apply text-accent mb-2 block font-sans text-xs;
+    content: "Mermaid syntax error: " attr(data-error);
+  }
+}
