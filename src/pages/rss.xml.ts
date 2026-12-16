@@ -20,7 +20,6 @@ export async function GET() {
       description: data.description,
       pubDate: data.pubDatetime,
       categories: [POST_TYPE_LABELS[data.type], ...data.tags],
-      author: data.author,
     })),
   });
 }

@@ -30,7 +30,7 @@ export default defineAstroPaperConfig({
   // TODO: replace the LinkedIn handle and email address with your own.
   socials: [
     { name: "github", url: "https://github.com/tkxkd0159" },
-    { name: "linkedin", url: "https://www.linkedin.com/in/your-handle/" },
+    { name: "linkedin", url: "https://www.linkedin.com/in/jace-jaeseung-lee-5a2a32139/" },
     { name: "mail", url: "mailto:tkxkd0159@gmail.com" },
   ],
   shareLinks: [
