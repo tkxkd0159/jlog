@@ -34,6 +34,23 @@
       @apply text-foreground hover:text-accent wrap-break-word decoration-dashed underline-offset-4 focus-visible:no-underline;
     }
 
+    a.heading-link {
+      color: inherit;
+      font-weight: inherit;
+      text-decoration: none;
+    }
+
+    a.heading-link::after {
+      @apply text-accent ms-2;
+      content: "#" / "";
+    }
+
+    @media (hover: hover) {
+      a.heading-link:not(:hover, :focus)::after {
+        opacity: 0;
+      }
+    }
+
     ul {
       @apply overflow-x-clip;
     }
@@ -133,8 +150,9 @@
       @apply focus-visible:outline-accent focus-visible:no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-dashed;
     }
 
-    pre {
-      @apply focus-visible:outline-accent focus-visible:border-transparent focus-visible:outline-2 focus-visible:outline-dashed;
+    pre,
+    .katex-display {
+      @apply focus-visible:outline-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-dashed;
     }
   }
 
@@ -229,6 +247,13 @@
     visibility: visible;
   }
 
+  @media print {
+    pre.mermaid:not([data-processed]) {
+      visibility: visible;
+      white-space: pre-wrap;
+    }
+  }
+
   pre.mermaid > button {
     @apply bg-background text-accent hover:bg-muted sticky top-0 left-0 z-10 mb-2 rounded border px-3 py-1.5 text-sm;
   }
@@ -252,6 +277,6 @@
 
   pre.mermaid[data-error]::before {
     @apply text-accent mb-2 block font-sans text-xs;
-    content: "Mermaid syntax error: " attr(data-error);
+    content: "Diagram rendering failed: " attr(data-error);
   }
 }

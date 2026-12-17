@@ -27,7 +27,10 @@ const pagefindBundlePath = getAssetPath("pagefind/");
 const t = useTranslations(locale);
 ---
 
-<Layout title={`${t.pages.searchTitle} | ${config.site.title}`}>
+<Layout
+  title={`${t.pages.searchTitle} | ${config.site.title}`}
+  description={t.pages.searchDesc}
+>
   <Header />
 
   <Breadcrumb />
@@ -38,6 +41,7 @@ const t = useTranslations(locale);
       transition:persist
       data-backurl={backUrl}
       data-bundle-path={pagefindBundlePath}
+      data-search-label={t.pages.searchDesc}
     >
     </div>
   </Main>
@@ -100,6 +104,8 @@ const t = useTranslations(locale);
       // Reset search param if search input is cleared
       const searchInput = document.querySelector(".pagefind-ui__search-input");
       const clearButton = document.querySelector(".pagefind-ui__search-clear");
+      const label = pageFindSearch.dataset.searchLabel;
+      if (label) searchInput?.setAttribute("aria-label", label);
       searchInput?.addEventListener("input", resetSearchParam);
       clearButton?.addEventListener("click", resetSearchParam);
 

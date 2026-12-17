@@ -64,6 +64,7 @@ const items = withToc ? buildTocTree(headings) : [];
     const fab = document.getElementById("post-fab");
     const button = fab?.querySelector<HTMLButtonElement>("button");
     const progress = fab?.querySelector<HTMLElement>(".post-fab-progress");
+    const postProgress = document.getElementById("post-progress");
     const popover = document.getElementById("toc-popover");
     const sideToc = document.querySelector<HTMLElement>(".toc-side > nav");
     if (!fab || !button || !progress) return;
@@ -115,6 +116,7 @@ const items = withToc ? buildTocTree(headings) : [];
       const scrollTotal = root.scrollHeight - root.clientHeight;
       const ratio = scrollTotal > 0 ? root.scrollTop / scrollTotal : 0;
       progress!.style.setProperty("--progress", `${ratio * 100}%`);
+      if (postProgress) postProgress.style.scale = `${ratio} 1`;
 
       // A TOC button is useful from the start; back to top only once scrolled.
       const isVisible = opensToc || ratio > 0.3;

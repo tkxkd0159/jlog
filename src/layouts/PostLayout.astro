@@ -3,8 +3,8 @@ import Layout from "./Layout.astro";
 import config from "@/config";
 
 type Props = {
-  title?: string;
-  description?: string;
+  title: string;
+  description: string;
   ogImage?: string;
   canonicalURL?: string;
   pubDatetime?: Date;
@@ -17,7 +17,7 @@ const {
   title,
   description,
   ogImage,
-  canonicalURL,
+  canonicalURL = new URL(Astro.url.pathname, Astro.site).href,
   pubDatetime,
   updatedDatetime,
 } = Astro.props;
@@ -25,7 +25,9 @@ const {
 const structuredData = {
   "@context": "https://schema.org",
   "@type": "BlogPosting",
-  headline: title ?? site.title,
+  headline: title,
+  description,
+  mainEntityOfPage: canonicalURL,
   image: ogImage,
   ...(pubDatetime && { datePublished: pubDatetime.toISOString() }),
   ...(updatedDatetime && { dateModified: updatedDatetime.toISOString() }),
@@ -46,10 +48,15 @@ const structuredDataJson = JSON.stringify(structuredData).replace(
 );
 ---
 
-<Layout {title} {description} {ogImage} {canonicalURL}>
+<Layout
+  title={`${title} | ${site.title}`}
+  {description}
+  ogType="article"
+  {ogImage}
+  {canonicalURL}
+>
   <Fragment slot="head">
-    <!-- Override og:type for article pages -->
-    <meta property="og:type" content="article" />
+    <slot name="head" />
 
     {
       pubDatetime && (

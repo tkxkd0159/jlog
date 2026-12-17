@@ -14,6 +14,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { remarkBarChart } from "./src/utils/remarkBarChart";
 import { remarkMermaid } from "./src/utils/remarkMermaid";
+import { rehypeArticle } from "./src/utils/rehypeArticle";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
 import {
   inlineTocDeprecation,
@@ -55,6 +56,7 @@ export default defineConfig({
       rehypePlugins: [
         rehypeHeadingIds,
         rehypeInlineToc,
+        rehypeArticle,
         rehypeCallouts,
         rehypeTableWrapper,
         [rehypeKatex, { strict: "ignore" }],
@@ -63,6 +65,16 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    build: {
+      // Inline small page styles (notably the TOC) without embedding fonts.
+      assetsInlineLimit: (path, content) =>
+        path.endsWith(".css") ? content.length < 8 * 1024 : undefined,
+    },
+  },
+  image: {
+    layout: "constrained",
+    // The article column is at most 46rem wide, with smaller gallery tiles.
+    breakpoints: [384, 736, 1080, 1472],
   },
   fonts: [
     {
@@ -70,9 +82,18 @@ export default defineConfig({
       cssVariable: "--font-google-sans-code",
       provider: fontProviders.google(),
       fallbacks: ["monospace"],
-      weights: [300, 400, 500, 600, 700],
+      weights: ["300 700"],
       styles: ["normal", "italic"],
-      formats: ["woff", "ttf"],
+      formats: ["woff2"],
+    },
+    {
+      // Satori needs static font files. Keep them out of the browser CSS.
+      name: "Google Sans Code",
+      cssVariable: "--font-og",
+      provider: fontProviders.google(),
+      weights: [400, 700],
+      styles: ["normal"],
+      formats: ["ttf"],
     },
   ],
   env: {

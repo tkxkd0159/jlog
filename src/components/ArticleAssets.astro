@@ -1,13 +1,19 @@
 ---
 /**
- * Include once on pages that render Markdown/MDX bodies (posts, projects).
+ * Include in the head on pages that render Markdown/MDX bodies.
  * - KaTeX stylesheet + fonts (bundled, no CDN) for remark-math/rehype-katex.
  * - Mermaid renderer (lazy; no-op on pages without diagrams).
  * - Zoomable screenshots and figures.
  * Expressive Code injects its own CSS/JS automatically.
  */
-import "katex/dist/katex.min.css";
+import katexStyles from "katex/dist/katex.min.css?url";
+
+type Props = { html?: string };
+// Deferred entries (e.g. MDX) may not expose their HTML ahead of rendering.
+const needsMath = Astro.props.html?.includes('class="katex"') ?? true;
 ---
+
+{needsMath && <link rel="stylesheet" href={katexStyles} />}
 
 <noscript>
   <style>
@@ -20,4 +26,23 @@ import "katex/dist/katex.min.css";
 <script>
   import "@/scripts/articleLightbox";
   import "@/scripts/mermaid";
+
+  // Only add a tab stop when a keyboard reader needs to scroll horizontally.
+  const scrollRegions = new ResizeObserver(entries => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth) {
+        target.setAttribute("tabindex", "0");
+      } else {
+        target.removeAttribute("tabindex");
+      }
+    }
+  });
+  document.addEventListener("astro:page-load", () => {
+    document
+      .querySelectorAll("#article :is(.expressive-code pre, .katex-display)")
+      .forEach(node => scrollRegions.observe(node));
+  });
+  document.addEventListener("astro:before-swap", () =>
+    scrollRegions.disconnect()
+  );
 </script>

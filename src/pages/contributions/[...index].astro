@@ -28,7 +28,10 @@ const t = useTranslations(locale);
 const sections = await getContributionSections();
 ---
 
-<Layout title={`${t.pages.contributionsTitle} | ${config.site.title}`}>
+<Layout
+  title={`${t.pages.contributionsTitle} | ${config.site.title}`}
+  description={t.pages.contributionsDesc}
+>
   <Header />
 
   <Breadcrumb />

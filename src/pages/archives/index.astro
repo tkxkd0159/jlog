@@ -41,7 +41,10 @@ const publishDate = (post: CollectionEntry<"posts">) =>
   );
 ---
 
-<Layout title={`${t.pages.archivesTitle} | ${config.site.title}`}>
+<Layout
+  title={`${t.pages.archivesTitle} | ${config.site.title}`}
+  description={t.pages.archivesDesc}
+>
   <Header />
 
   <Breadcrumb />

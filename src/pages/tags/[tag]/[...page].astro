@@ -44,17 +44,21 @@ const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 const showProjects = page.currentPage === 1 && tagProjects.length > 0;
 const showHeadings = showProjects && page.data.length > 0;
+const pageTitle = `${t.pages.tagTitle}: ${tagName}`;
+const pageDesc = `${t.pages.tagDesc} "${tagName}".`;
+const pageNumber =
+  page.currentPage > 1 ? `${t.pagination.page} ${page.currentPage}` : "";
 ---
 
-<Layout title={`${t.pages.tagTitle}: ${tagName} | ${config.site.title}`}>
+<Layout
+  title={[pageTitle, pageNumber, config.site.title].filter(Boolean).join(" | ")}
+  description={pageNumber ? `${pageDesc} ${pageNumber}.` : pageDesc}
+>
   <Header />
 
   <Breadcrumb />
 
-  <Main
-    pageTitle={`${t.pages.tagTitle}: ${tagName}`}
-    pageDesc={`${t.pages.tagDesc} "${tagName}".`}
-  >
+  <Main {pageTitle} {pageDesc}>
     {
       showProjects && (
         <section>

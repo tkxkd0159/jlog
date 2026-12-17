@@ -37,7 +37,7 @@ const isLast = (name: string) => sections.at(-1) === name;
 const homePath = getRelativeLocaleUrl(locale, "");
 ---
 
-<Layout>
+<Layout title={`${PROFILE.name} | ${PROFILE.headline} | ${config.site.title}`}>
   <Header />
   <main
     id="main-content"

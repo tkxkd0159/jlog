@@ -22,7 +22,7 @@ export async function renderArticleOgImage({
   byline,
   url,
 }: ArticleOgImageOptions): Promise<Response> {
-  const fonts = fontData["--font-google-sans-code"];
+  const fonts = fontData["--font-og"];
   const regularFontPath = getFontPathByWeight(fonts, 400);
   const boldFontPath = getFontPathByWeight(fonts, 700);
 

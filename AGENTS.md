@@ -147,6 +147,8 @@ Prefer `.md` for technical writing. MDX interprets braces and angle brackets as 
 
 Use the Node.js and pnpm versions specified in `package.json`. Run `pnpm install` to set up dependencies, `pnpm dev` for local development, and `pnpm preview` to serve the build. Search uses the Pagefind index copied to `public/pagefind/` by `pnpm build`. Rebuild to refresh it. Use `pnpm format` for repository-wide formatting.
 
+With Chrome installed, run `pnpm lighthouse` to audit Home, the Posts index, the Cosmonaut and RAG posts, and the Managed MongoDB project. It runs three audits per page and device using Lighthouse's default mobile profile and desktop preset. The command builds the site, starts a local preview, and saves HTML and JSON reports under `.astro/lighthouse/`. To check a single route once per device, run `pnpm lighthouse --runs=1 /posts/`. Pass multiple site paths to check them in the same build.
+
 Before finishing a site content change, complete these checks.
 
 1. Run `pnpm build` for Astro type checking, static generation, and Pagefind indexing. Run `pnpm lint` and `pnpm format:check`.

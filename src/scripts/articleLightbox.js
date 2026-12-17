@@ -346,7 +346,8 @@ function initLightbox() {
   }
 
   function activate(image) {
-    open(image.currentSrc || image.src, image.alt, image);
+    // The responsive preview may be much smaller than the zoomable image.
+    open(image.src, image.alt, image);
   }
 
   article.addEventListener("click", e => {

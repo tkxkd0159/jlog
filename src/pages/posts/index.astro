@@ -39,7 +39,10 @@ const tabs = [
 ];
 ---
 
-<Layout title={`${t.pages.postsTitle} | ${config.site.title}`}>
+<Layout
+  title={`${t.pages.postsTitle} | ${config.site.title}`}
+  description={t.pages.postsDesc}
+>
   <Header />
 
   <Breadcrumb />
@@ -67,7 +70,7 @@ const tabs = [
               ]}
             >
               {tab.label}
-              <span class="ms-1 opacity-70">{tab.count}</span>
+              <span class="ms-1">{tab.count}</span>
             </button>
           ))}
         </div>

@@ -3,7 +3,7 @@
  * `remarkMermaid`.
  *
  * - Mermaid (large, code-split) is imported lazily, only on pages that
- *   contain a diagram.
+ *   bring a diagram near the viewport.
  * - Re-renders when AstroPaper's `data-theme` value changes, so diagrams
  *   follow the light/dark toggle.
  * - Works with Astro's ClientRouter (`astro:page-load` fires on every visit).
@@ -18,7 +18,7 @@ const SELECTOR = "pre.mermaid";
 
 let mermaidModule: Promise<Mermaid> | undefined;
 let queue: Promise<void> = Promise.resolve();
-let renderedTheme: string | undefined;
+let initializedTheme: string | undefined;
 let nextId = 0;
 
 function loadMermaid(): Promise<Mermaid> {
@@ -61,21 +61,12 @@ function enableFullSize(node: HTMLElement) {
   diagramSizes.observe(node);
 }
 
-async function render(): Promise<void> {
-  diagramSizes.disconnect();
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>(SELECTOR));
-  if (nodes.length === 0) return;
-
-  const theme = currentTheme();
-  const mermaid = await loadMermaid();
+function initialize(mermaid: Mermaid, theme: string) {
   const fontFamily =
     getComputedStyle(document.documentElement)
       .getPropertyValue("--font-google-sans-code")
       .trim() || "monospace";
 
-  // Mermaid measures text once. A late font swap can push labels outside
-  // their SVG bounds, especially on a first visit.
-  await document.fonts.ready;
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
@@ -94,57 +85,82 @@ async function render(): Promise<void> {
     layout: "dagre",
   });
 
-  for (const node of nodes) {
-    // Keep the original source: rendering replaces the text with an <svg>.
-    const source = (node.dataset.source ??= node.textContent ?? "");
-    try {
-      const { svg, bindFunctions } = await mermaid.render(
-        `mermaid-svg-${nextId++}`,
-        source
-      );
-      node.innerHTML = svg;
-      // Static node diagrams need no tooltip handlers. Mermaid 12 calls a
-      // missing D3 transition on mouseout even on nodes without titles.
-      if (
-        !node.querySelector("g.node") ||
-        node.querySelector("g.node[title], .clickable")
-      ) {
-        bindFunctions?.(node);
-      }
-      enableFullSize(node);
-      node.removeAttribute("data-error");
-    } catch (error) {
-      // Show the source so a broken diagram is visible, not silently blank.
+  initializedTheme = theme;
+}
+
+async function render(node: HTMLElement, source: string) {
+  if (!node.isConnected) return;
+  const mermaid = await loadMermaid();
+  // A late font swap can push labels outside the measured SVG bounds.
+  await document.fonts.ready;
+  if (!node.isConnected) return;
+
+  const theme = currentTheme();
+  if (node.dataset.renderedTheme === theme) return;
+  if (initializedTheme !== theme) initialize(mermaid, theme);
+
+  const { svg, bindFunctions } = await mermaid.render(
+    `mermaid-svg-${nextId++}`,
+    source
+  );
+  if (!node.isConnected) return;
+  node.innerHTML = svg;
+  // Static node diagrams need no tooltip handlers. Mermaid 12 calls a
+  // missing D3 transition on mouseout even on nodes without titles.
+  if (
+    !node.querySelector("g.node") ||
+    node.querySelector("g.node[title], .clickable")
+  ) {
+    bindFunctions?.(node);
+  }
+  enableFullSize(node);
+  node.removeAttribute("data-error");
+  node.dataset.renderedTheme = theme;
+  node.setAttribute("data-processed", "true");
+}
+
+// Mermaid shares state across renders. Serialize work even on a theme change.
+function scheduleRender(node: HTMLElement) {
+  const source = (node.dataset.source ??= node.textContent ?? "");
+  queue = queue
+    .then(() => render(node, source))
+    .catch(error => {
+      // Keep the source readable if the module or diagram fails to load.
       node.textContent = source;
       node.dataset.error = error instanceof Error ? error.message : "error";
+      node.removeAttribute("data-rendered-theme");
+      node.setAttribute("data-processed", "true");
+    });
+}
+
+const nearby = new IntersectionObserver(
+  entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !(target instanceof HTMLElement)) continue;
+      nearby.unobserve(target);
+      scheduleRender(target);
     }
-    node.setAttribute("data-processed", "true");
-  }
+  },
+  { rootMargin: "600px 0px" }
+);
 
-  renderedTheme = theme;
-  // The theme flipped while we were rendering: catch up.
-  if (currentTheme() !== theme) scheduleRender();
-}
-
-/** Serialise renders so a theme toggle mid-render can't interleave. */
-function scheduleRender(): void {
-  queue = queue.then(render).catch(error => {
-    // eslint-disable-next-line no-console -- surface render failures to authors
-    console.error("[mermaid] render failed", error);
-  });
-}
-
-document.addEventListener("astro:page-load", () => {
-  renderedTheme = undefined;
-  scheduleRender();
+document.addEventListener("astro:before-swap", () => {
+  nearby.disconnect();
+  diagramSizes.disconnect();
 });
 
-// theme.ts re-applies the same `data-theme` on every load; only a real change
-// should trigger a re-render.
-new MutationObserver(() => {
-  if (renderedTheme === undefined || renderedTheme === currentTheme()) return;
-  if (document.querySelector(SELECTOR)) scheduleRender();
+document.addEventListener("astro:page-load", () => {
+  document.querySelectorAll(SELECTOR).forEach(node => nearby.observe(node));
+});
+
+// Only refresh diagrams already requested, including any still rendering.
+new MutationObserver(records => {
+  if (records[0].oldValue === currentTheme()) return;
+  document
+    .querySelectorAll<HTMLElement>(`${SELECTOR}[data-source]`)
+    .forEach(scheduleRender);
 }).observe(document.documentElement, {
   attributes: true,
   attributeFilter: ["data-theme"],
+  attributeOldValue: true,
 });

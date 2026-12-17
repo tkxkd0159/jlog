@@ -35,7 +35,10 @@ const groups = PROJECT_TYPES.map(type => ({
 const showGroupHeadings = groups.length > 1;
 ---
 
-<Layout title={`${t.pages.projectsTitle} | ${config.site.title}`}>
+<Layout
+  title={`${t.pages.projectsTitle} | ${config.site.title}`}
+  description={t.pages.projectsDesc}
+>
   <Header />
 
   <Breadcrumb />

@@ -26,7 +26,7 @@ export default {
     nextPost: "Next Post",
   },
   pagination: {
-    prev: "Prev",
+    prev: "Previous",
     next: "Next",
     page: "Page",
   },
@@ -81,7 +81,7 @@ export default {
     skipTableOfContents: "Skip table of contents",
     openMenu: "Open menu",
     closeMenu: "Close menu",
-    toggleTheme: "Toggle theme",
+    toggleTheme: "Dark mode",
     searchPlaceholder: "Search posts and projects...",
     noResults: "No results found",
     goToPreviousPage: "Go to previous page",
