@@ -3,6 +3,7 @@
  * Include once on pages that render Markdown/MDX bodies (posts, projects).
  * - KaTeX stylesheet + fonts (bundled, no CDN) for remark-math/rehype-katex.
  * - Mermaid renderer (lazy; no-op on pages without diagrams).
+ * - Zoomable screenshots and figures.
  * Expressive Code injects its own CSS/JS automatically.
  */
 import "katex/dist/katex.min.css";
@@ -17,5 +18,6 @@ import "katex/dist/katex.min.css";
 </noscript>
 
 <script>
+  import "@/scripts/articleLightbox";
   import "@/scripts/mermaid";
 </script>

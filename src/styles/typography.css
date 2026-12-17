@@ -105,8 +105,28 @@
       @apply border-s-accent/80 wrap-break-word opacity-80;
     }
 
-    details:not(.callout) {
+    details:not(.callout, .screenshots) {
       @apply text-foreground inline-block cursor-pointer select-none [&_p]:hidden [&_ul]:my-0!;
+    }
+
+    details.screenshots {
+      @apply border-border text-foreground my-3 rounded-md border;
+
+      summary {
+        @apply hover:text-accent bg-muted/30 cursor-pointer px-4 py-3 text-sm font-medium;
+      }
+
+      ul {
+        @apply my-0 grid list-none gap-4 p-4 sm:grid-cols-2;
+      }
+
+      li {
+        @apply m-0 p-0 text-sm;
+      }
+
+      img {
+        @apply mt-0 mb-2 rounded;
+      }
     }
 
     summary {

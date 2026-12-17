@@ -103,7 +103,14 @@ async function render(): Promise<void> {
         source
       );
       node.innerHTML = svg;
-      bindFunctions?.(node);
+      // Static node diagrams need no tooltip handlers. Mermaid 12 calls a
+      // missing D3 transition on mouseout even on nodes without titles.
+      if (
+        !node.querySelector("g.node") ||
+        node.querySelector("g.node[title], .clickable")
+      ) {
+        bindFunctions?.(node);
+      }
       enableFullSize(node);
       node.removeAttribute("data-error");
     } catch (error) {

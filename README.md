@@ -158,4 +158,5 @@ The posts, projects, About page, and contributions are **sample scaffolding** (l
 
 ## License
 
-Theme code: MIT, © Sat Naing (AstroPaper). See [`LICENSE`](./LICENSE).
+- **AstroPaper Base Code:** Licensed under the **MIT License** (see [LICENSE](./LICENSE)).
+- **Original Content & Custom Additions:** Blog posts, media, and custom modifications by Jace (Jaeseung) Lee are © 2026 Jace (Jaeseung) Lee unless explicitly released under another license.
