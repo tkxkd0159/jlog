@@ -1,92 +1,67 @@
-# AGENTS.md — Content & Authoring Guide for `jlog` (`jaece.dev`)
+# Writing for jaece.dev
 
-This guide defines how agents should classify, structure, sanitize, and verify content in this repository. Follow it whenever adding or updating **Projects**, **Posts**, **Contributions**, **About**, or **Profile** content.
+Keep `README.md` focused on the site and its readers. Maintain authoring conventions, development commands, and verification steps here.
 
----
+## Work from the supplied material
 
-## 1. Content Map & Staged Rollout
+1. Read the author's notes, records, or links. Identify the problem, the author's role, the decisions they made, and the evidence for each outcome. Check existing entries for overlap before creating a new one.
+2. Choose the section and central question below. Write the full piece in the author's voice. Open with a concrete engineering problem and show how evidence shaped the decision. Skip generic tutorials and introductory filler.
+3. Distinguish first-hand observations from platform behavior. Verify external claims against official documentation, specifications, or upstream source and cite them near the claim. A specification alone cannot establish what happened in production.
+4. Never invent ownership, dates, measurements, or causal links. When measurements are missing, describe supported guarantees and trade-offs. Omit unsupported details and flag essential gaps to the author. Keep private source material and unresolved placeholders out of published files.
+5. Sanitize prose, code, diagrams, tables, and links. Generalize internal codenames, cloud names, hostnames, package prefixes, and IAM or vault tools. Use terms such as “object storage” or “enterprise IAM proxy.” Report verified relative changes instead of raw billing amounts. Retain public names such as LINE Plus, LINE Next, OpenSearch, and MongoDB.
 
-| Section | Location | URL | Home Cap | Staged Rollout Rule |
-| --- | --- | --- | --- | --- |
-| **Projects** | `src/content/projects/*.md` | `/projects/[slug]/` | All `featured: true` (A-to-Z led systems) | `/projects/` and nav item render only when ≥ 1 non-draft project exists |
-| **Posts** | `src/content/posts/*.md` | `/posts/[slug]/` | Max 3 (`featured: true` first, then newest) | Filter tabs on `/posts/` render only for `type` values with ≥ 1 published post |
-| **Contributions** | `src/content/contributions.yaml` | `/contributions/#<anchor>` | Max 3 (`featured: true`) | Empty category sections stay hidden; split into subpages only if a category exceeds 5 substantive entries |
-| **About** | `src/content/pages/about.md` | `/about/` | — | Career timeline, summary, expertise; link impactful bullets directly to `/posts/<slug>/` and `/contributions/#open-source` |
-| **Profile** | `src/profile.ts` | Home hero + About subtitle | — | Keep `focusAreas` aligned with actual published projects, posts, and `about.md` |
+## Choose where the work belongs
 
-Schemas are enforced by Zod in `src/content.config.ts`.
+### Projects
 
----
+Use `src/content/projects/<slug>.md` for an end-to-end system or major platform the author owned or architected. Make scope, role, architecture, and results clear within 30 seconds. Reserve `featured: true` for systems the author led end to end.
 
-## 2. Routing Matrix: Which Section & Subsection to Use
+- `professional` covers production platforms designed and operated at a company.
+- `personal` covers substantial independent systems, open-source products, and complete research prototypes. Exclude small scripts, tutorials, and unfinished prototypes.
 
-Before creating or editing content, classify the record using the decision rules below.
+Use a post for a standalone incident or benchmark and a contribution for an individual upstream change. When a system warrants a separate technical post, link it from the project's References and the relevant About entry.
 
-### A. Projects (`src/content/projects/*.md`)
+### Posts
 
-Use **Projects** for **end-to-end systems or major platforms you owned/architected** where a reader (hiring manager or peer engineer) should grasp scope, role, architecture, and outcomes within 30 seconds as an **Engineering Case Study**.
+Write each article in `src/content/posts/<slug>.md`. Pick one `type` by the primary question. For example, a production diagnosis remains `engineering-insights` even when it requires a source-level investigation.
 
-| Subsection (`type`) | When to Use | Examples |
-| --- | --- | --- |
-| `professional` | Production platforms or A-to-Z systems designed and operated at a company. | Managed RAG Engine, Managed MongoDB Platform, Stateful Alert Event Orchestration, AIOps for OpenSearch Fleets, DApp Portal HD-KMS |
-| `personal` | Substantial standalone personal systems, OSS products, or hardware/software platforms built outside work. Do **not** add small scripts, tutorials, or unfinished prototypes. | Full custom distributed system, production OSS tool, or end-to-end research prototype |
+| Type                   | Primary question                                         | Suggested progression                                                                                                       |
+| ---------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `system-design`        | Why did the system take this shape?                      | Constraints, rejected approaches, architecture diagram, decision table, protocol walkthrough, failure modes, future changes |
+| `deep-dive`            | How does a specific mechanism work?                      | Observed behavior, internals, code or math, verification, trade-offs                                                        |
+| `benchmark`            | How do alternatives compare under a controlled workload? | Hypothesis, hardware, versions, dataset, reproducible method, model, measurements, caveats                                  |
+| `engineering-insights` | What failed or which judgment call mattered?             | Symptoms, misleading clues, decisive evidence, alternatives, fix, prevention                                                |
 
-**Do NOT use Projects for:** a single bug fix, an isolated troubleshooting story, a standalone benchmark, or a single PR. Put those in **Posts** or **Contributions**.
+Link incident write-ups from the relevant About bullet and project. When a diagnosis led to an upstream fix, link the post to `/contributions/#open-source`.
 
----
+### Contributions
 
-### B. Posts (`src/content/posts/*.md`)
+Add an entry to the flat list in `src/content/contributions.yaml` only when a public URL verifies the work. Use a unique kebab-case ID.
 
-Use **Posts** for deep technical writing focused on a specific architecture, mechanism, experiment, or production lesson. Always pick the single `type` that matches the **primary question** the article answers:
+| Category      | Section                        | Examples                                                                    |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------- |
+| `open-source` | `/contributions/#open-source`  | Maintained repositories, upstream PRs, major issues, public RFCs            |
+| `talk`        | `/contributions/#talks`        | Conferences, meetups, workshops, public talks                               |
+| `publication` | `/contributions/#publications` | Papers, published or granted patents, theses, external engineering articles |
 
-| Subsection (`type`) | Primary Question Answered | When to Use | Examples |
-| --- | --- | --- | --- |
-| `system-design` | *"How is this system architected, and what trade-offs shaped each design decision?"* | End-to-end or major subsystem architectures, distributed protocols, control/data plane boundaries, consistency/failure-mode models, and rejected alternatives. | Managed MongoDB platform on K8s/VMs; Atomic publication in Managed RAG; Agent-based AIOps; Sharded-cluster PITR; Multi-tenant HD-KMS; Modular L2 Rollup |
-| `deep-dive` | *"How does this mechanism, algorithm, or low-level component actually work under the hood?"* | Source-level or protocol internals, database/storage/kernel mechanics, cryptographic schemes, and concrete implementation details explaining *why* a system behaves a certain way. | PostgreSQL MVCC gaps & advisory-lock SSE; Linux `D`-state sleep & `flock` pipe sentinels; VRF proposer election & `PoLC`; Cold nodes vs. Searchable Snapshots internals |
-| `benchmark` | *"How do options compare quantitatively under controlled, reproducible workloads?"* | Controlled performance/memory/cost experiments with explicit hardware/dataset setup, methodology, reproducible harnesses, and measured tables/charts. | Vector quantization memory/recall/QPS sweeps; reproducible storage or engine throughput comparisons |
-| `engineering-insights` | *"What broke in production, how was it diagnosed, what anti-pattern caused it, or what judgment call mattered most?"* | Incident postmortems, production debugging stories, operational/architectural anti-patterns, build-vs-buy or cost-optimization judgment calls, and hard-won lessons. | Mitigating a 150K-agent K8s control-plane outage; Debugging 10 s MongoDB TLS bootstrap latency (OCSP stapling); Credit-optimized DevSecOps pipeline; K8s operator anti-patterns (SSA, goroutines, Conditions vs. Events) |
+Use `links` for slides, recordings, or related issues. Consider a separate category page only when the category exceeds five substantive entries.
 
-**Tie-breaking rules between Post types:**
-- If the core value is **what failed in production, how you diagnosed it, or an anti-pattern/cost decision** → `engineering-insights` (even if it touches internals).
-- If the core value is **how a low-level mechanism works internally** (kernel, DB engine, crypto, storage layout) → `deep-dive`.
-- If the core value is **designing components, boundaries, and trade-offs across a system** → `system-design`.
-- If the core value is **a reproducible experiment comparing configurations quantitatively** → `benchmark`.
+### About and profile
 
----
+Update `src/content/pages/about.md` for career changes, expertise, and engineering philosophy. Keep the headline and `focusAreas` in `src/profile.ts` consistent with About and published work. Site metadata and social links live in `astro-paper.config.ts`. The résumé link appears when `public/resume.pdf` exists.
 
-### C. Contributions (`src/content/contributions.yaml`)
+## Publishing and visibility
 
-Use **Contributions** for externally verifiable artifacts with a public URL. Every entry lives in the single flat YAML file `src/content/contributions.yaml`.
+- Use trailing slashes on internal page links, including before fragments. Project and post pages live at `/projects/<slug>/` and `/posts/<slug>/`.
+- Drafts stay hidden. Projects and Contributions appear in navigation only when they have published entries. Empty contribution sections and post filters stay hidden.
+- Home shows all featured projects, up to three posts (featured first, then newest), and up to three of the most recent featured contributions.
+- Set `pubDatetime` to midnight UTC on the intended publication date. Production uses the build calendar day in the post’s timezone (default `Asia/Seoul`) to exclude future posts. Development previews them. Use `updatedDatetime` for revisions without changing publication order.
 
-| Subsection (`category`) | Anchor on `/contributions/` | When to Use | Examples |
-| --- | --- | --- | --- |
-| `open-source` | `#open-source` | Upstream PRs, maintained repositories, major bug reports/issues, or public RFCs. | OpenSearch PR `#23240`, `mongodb-js/resolve-mongodb-srv` PR `#6`, `finschia-sdk` PRs, `ostracon` PRs, `hermes` PRs, `cosmos-sdk` PR `#15123` |
-| `talk` | `#talks` | Conference talks, meetups, workshops, or public tech talks (attach slides/video in `links`). | KubeCon / meetup talks, recorded architecture sessions |
-| `publication` | `#publications` | Peer-reviewed papers, granted/published patents, theses, or external engineering blog posts. | Elsevier papers, US/KR patents, Master's thesis, conference proceedings |
+## Entry templates
 
----
+Check `src/content.config.ts` for schema constraints. Replace example values with verified facts. Project dates use `YYYY-MM`. A null end date means Present. The optional `domains`, `stack`, and `outcomes` fields populate the project header.
 
-### D. Multi-Section Combinations (How Sections Work Together)
-
-A single major experience often belongs in **more than one section**, each serving a distinct reader need:
-
-1. **A-to-Z flagship system** →
-   - Add a **Project** (`projects/*.md`, `type: professional`) summarizing scope, ownership, architecture, and outcomes in 8 scannable sections.
-   - Add one or more **Posts** (`system-design` and/or `deep-dive`) for the full architecture or hardest subsystems, and link them in the Project's `## References` and in `about.md`.
-2. **Production incident / debugging breakthrough** →
-   - Add an **`engineering-insights` Post** detailing symptoms, root-cause investigation, fix, and operational guardrails.
-   - Link it from the relevant bullet in `about.md` (and from the related Project if applicable).
-3. **Notable upstream OSS PR triggered by production work** →
-   - Add an **`open-source` entry** in `contributions.yaml`.
-   - If the underlying bug or incident has substantial diagnostic depth, optionally pair it with a `deep-dive` or `engineering-insights` post linking back to `/contributions/#open-source`.
-4. **Career / positioning change** →
-   - Update `src/content/pages/about.md` (Professional Summary, Areas of Expertise, Work Experience) and keep `src/profile.ts` (`focusAreas`) synchronized.
-
----
-
-## 3. Schemas & Required Templates
-
-### Project Frontmatter & Structure (`src/content/projects/*.md`)
+### Project frontmatter and structure
 
 ```yaml
 ---
@@ -109,12 +84,13 @@ outcomes: # max 3 concise bullets
   - "Outcome 2"
 tags:
   - distributed-systems
-featured: false # true for A-to-Z led projects shown on Home
+featured: false
 draft: false
 ---
 ```
 
-Use the 8-section Case Study layout:
+Use these eight headings in order.
+
 1. `## Overview & TL;DR`
 2. `## Problem Statement & Constraints`
 3. `## Role & Ownership`
@@ -124,30 +100,24 @@ Use the 8-section Case Study layout:
 7. `## Lessons Learned`
 8. `## References` (link related `/posts/<slug>/` entries)
 
-### Post Frontmatter (`src/content/posts/*.md`)
+### Post frontmatter
 
 ```yaml
 ---
 title: "Specific, Technical Title"
 description: "One-sentence summary of the architecture, internals, experiment, or lesson."
 pubDatetime: 2026-12-17T00:00:00Z
-# updatedDatetime: 2026-12-20T00:00:00Z # optional freshness signal
+# updatedDatetime: 2026-12-17T00:00:00Z # optional freshness signal
 type: engineering-insights # system-design | deep-dive | benchmark | engineering-insights
 tags:
   - kubernetes
   - distributed-systems
-featured: false # Home shows featured first, then newest, capped at 3
+featured: false
 draft: false
 ---
 ```
 
-Recommended structures by `type`:
-- **`system-design`**: Problem & why naive approaches fail → Architecture diagram → Key decisions & trade-off table → Core protocol/state walkthrough → Failure modes & guardrails → Evolution / what I would change.
-- **`deep-dive`**: Sharp technical question → Root cause / internals analysis → Implementation mechanics (code, SQL, math, diagrams) → Verification & measurements → Trade-offs & takeaways.
-- **`benchmark`**: Question & hypotheses → Experimental setup (hardware, versions, dataset, methodology) → Analytical model → Measured results (tables/charts) → Interpretation & caveats.
-- **`engineering-insights`**: Incident/symptom or anti-pattern context → Diagnosis / investigation path (what misled vs. what proved root cause) → Fix & trade-offs evaluated → Guardrails & prevention → Transferable lessons.
-
-### Contribution Entry (`src/content/contributions.yaml`)
+### Contribution entry
 
 ```yaml
 - id: unique-kebab-id
@@ -161,47 +131,26 @@ Recommended structures by `type`:
     - label: "Related Issue"
       url: https://example.com/...
   tags: [distributed-systems, go]
-  featured: false # max 3 shown on Home
+  featured: false
   draft: false
 ```
 
----
+## Markdown and rendering
 
-## 4. Editorial, Sanitization & Formatting Rules
+Prefer `.md` for technical writing. MDX interprets braces and angle brackets as JSX. Markdown processing lives in `astro.config.ts`.
 
-### Editorial Policy
-- **First-hand engineering only:** Publish real design, implementation, debugging, experimentation, and operational analysis. Avoid generic tutorials, introductory documentation summaries, or filler openings.
-- **No fabricated metrics:** Never invent numbers or replace placeholder brackets (`[N services]`, `[p95 ms]`) with guessed figures. Use only verified measurements, or describe invariants and architectural trade-offs honestly without fake stats.
-- **External references:** When supplementing personal records with upstream/specification mechanics (e.g., Kubernetes API conventions, driver timeouts, CNCF tool internals), verify against official documentation and clearly distinguish general platform/spec behavior from first-hand production observations.
+- **Code** — Use a language on fenced blocks. Expressive Code supports titles, line highlights, diffs, and folding. For example, use `ts title="scheduler.ts" {3-5}` or `go showLineNumbers startLineNumber=40 collapse={1-12}` after the opening backticks. Settings live in `ec.config.mjs`.
+- **Math** — Use inline KaTeX such as `$L = \lambda W$`. For display math, put each `$$` delimiter on its own line or use a `math` fence. Keep `src/content/` excluded from Prettier because it can corrupt inline math.
+- **Diagrams** — Use `mermaid` fences. Let `src/scripts/mermaid.ts` handle light and dark themes. Avoid hardcoded fills and HTML entities. Quote flowchart labels containing parentheses, colons, brackets, or `<br/>`. Omit semicolons in sequence messages. Keep the default Dagre layout unless a dense diagram needs ELK, which can be enabled with `config.layout` in the diagram's YAML frontmatter.
 
-### Confidentiality & Sanitization
-- Keep all published content **public-safe**:
-  - Replace proprietary internal codenames, private cloud names, internal hostnames, private package prefixes, and internal IAM/vault tool names with generic public-safe terms (e.g., *"multi-cloud environments"*, *"object storage"*, *"HDD-backed block storage"*, *"HashiCorp Vault Transit"*, *"enterprise IAM proxy"*).
-  - Use **relative metrics** (e.g., `−54.4% monthly cost`, `1.00× → 0.456×`, `25–45% faster`) instead of internal billing currency figures.
-  - Keep public company names (`LINE Plus`, `LINE Next`) and public open-source/product names (`OpenSearch`, `MongoDB`, `PostgreSQL`, `Kubernetes`, `Finschia`, `Ostracon`, `Rollkit`, `Hermes`, `Falco`, `Trivy`, etc.).
+## Local development and verification
 
-### Astro, Markdown & Diagram Gotchas
-- **Prefer `.md` over `.mdx`** for technical posts so `{...}` and `<...>` in prose are not parsed as JSX.
-- **Trailing slashes:** `astro.config.ts` sets `trailingSlash: "always"`. Every internal link must end with `/` (e.g., `/posts/<slug>/`, `/projects/<slug>/`, `/contributions/#open-source`).
-- **Publishing date & timezone:** `src/utils/postFilter.ts` hides posts whose `pubDatetime` is after the build calendar day in `Asia/Seoul` (`UTC+9`). Always set `pubDatetime` at `T00:00:00Z` on or before the target publication date in KST so production builds never drop the post.
-- **Mermaid (v12, light & dark mode):**
-  - Never hardcode light-only `style ... fill:#...` colors—let `src/scripts/mermaid.ts` theme nodes automatically for light and dark mode.
-  - Do not put HTML entities (`&lt;`, `&gt;`, `&amp;`) inside Mermaid blocks.
-  - Never use semicolons (`;`) inside `sequenceDiagram` message text (Mermaid parses `;` as a statement separator).
-  - Quote flowchart labels containing parentheses, colons, `<br/>`, or brackets (e.g., `A["Node (Detail)"]`).
-- **KaTeX math:** Place `$$` display blocks on their own lines. `src/content/` is excluded from Prettier (`.prettierignore`) so inline math is never corrupted.
+Use the Node.js and pnpm versions specified in `package.json`. Run `pnpm install` to set up dependencies, `pnpm dev` for local development, and `pnpm preview` to serve the build. Search uses the Pagefind index copied to `public/pagefind/` by `pnpm build`. Rebuild to refresh it. Use `pnpm format` for repository-wide formatting.
 
----
+Before finishing a site content change, complete these checks.
 
-## 5. Verification Checklist
-
-Before finishing any content change in `jlog/`, run:
-
-1. **Type-check & build:** `pnpm build` (runs `astro check && astro build && pagefind --site dist && node copy-pagefind.mjs`).
-2. **Lint & formatting:** `pnpm lint` and `pnpm format:check`.
-3. **Content audits:**
-   - Every new post/project generated an HTML page and OG PNG under `dist/` (confirms `postFilter` and schema validation passed).
-   - Zero `katex-error` occurrences in `dist/**/*.html`.
-   - Zero broken internal `href="/..."` links across `dist/**/*.html`.
-   - All Mermaid blocks parse cleanly with Mermaid 12 and contain no hardcoded light fills or HTML entities.
-   - Zero leaked internal codenames, raw internal pricing, or `SAMPLE CONTENT` / `TODO` placeholders.
+1. Run `pnpm build` for Astro type checking, static generation, and Pagefind indexing. Run `pnpm lint` and `pnpm format:check`.
+2. Confirm each newly published project and post has an HTML page and OG PNG in `dist/`. Check the intended home, index, and navigation visibility.
+3. Scan all generated HTML for `katex-error` and broken internal links, including fragments.
+4. Parse every diagram with Mermaid 12 and check for hardcoded light fills and HTML entities.
+5. Review the content for private identifiers, raw pricing, and leftover `SAMPLE CONTENT` or `TODO` markers.
