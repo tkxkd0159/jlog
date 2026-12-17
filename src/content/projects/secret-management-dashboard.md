@@ -1,10 +1,10 @@
 ---
 title: "Enterprise Secret Management Console & BFF"
-description: "Authorized Go BFF and React/TypeScript secret-management console orchestrating non-atomic credential lifecycles with OCC, PostgreSQL advisory locks, durable deletion audits, and two-tier RYW caching."
+description: "A React console and Go backend-for-frontend coordinate multi-step secret edits with optimistic concurrency checks, PostgreSQL locks and targeted cache updates."
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Replaced a brittle Chrome-extension secret workflow with an OIDC/RBAC-authorized Go BFF and React console—enforcing OCC + PostgreSQL advisory-lock write safety and eliminating redundant post-edit group reloads (1 → 0)."
+impact: "Replaced a browser-extension editing workflow with an authorized console. Editing one row no longer triggered an immediate full-group reload."
 startDate: "2026-09"
 endDate: "2026-12"
 domains:
@@ -12,16 +12,18 @@ domains:
   - Backend-for-Frontend
   - Concurrency & Caching
 stack:
-  - Go (Echo)
+  - Go
   - React & TypeScript
   - PostgreSQL
   - OIDC & Workload Identity
   - Vault / Secret Manager
-  - Kubernetes (Helm, CSI, Argo CD)
+  - Kubernetes (CSI)
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
   - "Eliminated unpacked Chrome-extension secret edits with OIDC + per-project RBAC-enforced Go BFF orchestration"
-  - "Safe multi-step mutations over a non-atomic secret API via OCC (HTTP 409), PG advisory locks, and audit retries"
-  - "0 immediate post-edit group reloads (down from 1) via split BFF singleflight caches and client-side RYW patching"
+  - "Serialized edits per origin and rejected stale versions with HTTP 409"
+  - "Reduced immediate group reloads after an edit from one to zero in browser fixtures"
 tags:
   - security
   - go
@@ -34,7 +36,7 @@ draft: false
 
 ## Overview & TL;DR
 
-Designed and built an internal **Secret Management Web Console and Go Backend-for-Frontend (BFF)** for browsing, mutating, and auditing credentials across projects and secret groups. Replaced a fragile unpacked Chrome-extension workflow (and UI-only "soft hides") with authorized in-dashboard writes, concurrency-safe orchestration over a non-atomic upstream secret-manager API, durable deletion auditing in PostgreSQL, and two-tier Read-Your-Own-Writes (RYW) caching.
+I built a React console and Go backend-for-frontend (BFF) that replaced manual extension-based edits. Optimistic concurrency control (OCC) detects stale versions, PostgreSQL locks serialize cooperating writers, and the editing browser patches the changed row for read-your-writes (RYW) behavior.
 
 ## Problem Statement & Constraints
 
@@ -58,14 +60,15 @@ flowchart LR
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
-| Write concurrency | Optimistic Concurrency Control (`HTTP 409` on version mismatch) + per-origin PostgreSQL advisory locks | Last-write-wins or stateless BFF passthrough | Brief per-origin serialization during writes, preventing concurrent overwrites across non-atomic steps |
+| Write concurrency | Reject stale versions and serialize BFF writes with a per-origin PostgreSQL advisory lock | Last-write-wins | Other writers must participate in the same protocol to benefit |
 | Ambiguous edit failures | Stage + activate + swap `current` pointer before deactivating old version; never blind-retry ambiguous `POST`s | Blind HTTP retries on timeout | Surfaces non-fatal cleanup warnings if old-version deactivation fails, avoiding duplicate version corruption |
 | Cache granularity | Split BFF membership vs. per-origin caches (`singleflight` + eviction race guards) + client RYW row patching | Whole-group cache invalidation on edit | Explicit ETag clearing and stale-`304` guards on client, dropping post-edit group reloads from `1` to `0` |
 
 ## Implementation Highlights
 
-- **Lost-response recovery & ordered teardown:** On create timeouts, queries metadata to recover a sole created version (or runs isolated best-effort cleanup on retry exhaustion). On delete, enforces strict upstream teardown (`deactivate non-current → clear pointer → deactivate former current → DELETE`) and retries PostgreSQL audit insertion independently if the DB commit hiccups post-delete.
-- **Race-safe `singleflight` eviction:** Guarded BFF cache fills so an already in-flight `singleflight` fetch started before an edit cannot repopulate a freshly evicted key with stale data.
+- **Lost responses and deletion.** After a create timeout, the BFF checks metadata before deciding whether it can recover the new version. Deletion removes the upstream object and then records the audit in PostgreSQL. The BFF retries an audit failure independently.
+- **Crash boundary.** An upstream deletion can succeed just before the process dies. Retrying an insertion in the same process cannot close that gap. A stronger design would persist intent before deletion and have a restartable reconciler verify the outcome before marking the audit complete.
+- **Cache scope.** An eviction generation prevents an old in-flight result from refilling the shared cache. A reader already waiting for that result could still receive it. The immediate read-your-writes behavior applies to the editing browser’s patched row. A cross-client guarantee would also require checking the version before returning a coalesced result.
 
 ## Results & Verification
 
@@ -75,7 +78,7 @@ flowchart LR
 ## Lessons Learned
 
 - **Coalescing without eviction epoch checks reintroduces stale reads:** Whenever `singleflight` fronts a mutable cache, writes must advance an eviction generation so in-flight misses cannot write back outdated values.
-- **Sequence pointer swaps for safe partial failure:** Advancing the active secret pointer *before* deactivating the superseded version turns a mid-flight network drop into a harmless cleanup warning instead of an outage.
+- **Separate availability from cleanup.** Swapping the active pointer first preserves a usable version. Failure to retire the previous version still needs follow-up.
 
 ## References
 

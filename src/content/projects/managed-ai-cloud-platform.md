@@ -1,10 +1,10 @@
 ---
 title: "Managed AI Cloud Platform"
-description: "Managed Kubernetes GPU cluster and AI workload platform combining zero-touch provisioning, Kueue topology-aware gang scheduling, self-healing GPU/RDMA nodes, tiered inference routing, and native K8s escape hatches."
+description: "Managed Kubernetes GPU clusters with Kueue admission, topology-aware placement, GPU health checks, checkpoint recovery and inference routing."
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Architected and built a managed Kubernetes GPU platform uniting zero-touch RDMA/storage cluster provisioning, topology-aware gang scheduling, checkpoint auto-resume, and tiered GPU inference routing."
+impact: "Automated GPU cluster setup, integrated topology-aware workload admission and connected node replacement to checkpoint-based training recovery."
 startDate: "2026-06"
 endDate: null
 domains:
@@ -17,11 +17,11 @@ stack:
   - PyTorchJob / vLLM / Triton
   - RDMA (RoCE / InfiniBand)
   - Parallel File Storage
-  - DCGM & Prometheus
+  - Prometheus(DCGM), Loki, Grafana, Tempo
   - Argo CD
 outcomes:
   - "Zero-touch GPU cluster stack assembly spanning K8s control planes, RDMA fabrics, shared parallel storage, and operators"
-  - "Maximized training goodput via Xid/NVLink deep health checks, automatic node replacement, and checkpoint auto-resume"
+  - "Automated GPU health checks, node replacement and checkpoint-based training recovery"
   - "Progressive-disclosure UX pairing intent-driven SDK/Studio workflows with native CRD and GitOps escape hatches"
 tags:
   - ai-infrastructure
@@ -45,7 +45,7 @@ A fully managed **Kubernetes-based AI Cluster and Workload Platform** supporting
 
 ## Role & Ownership
 
-- **Designed and developed:** Zero-touch GPU cluster lifecycle assembly, intent-driven training/inference/workspace abstractions, Kueue hierarchical quota and topology-aware gang-scheduling integration, hardware health-check and checkpoint auto-resume workflows, workload-tiered GPU routing architecture, and scoped native Kubernetes escape-hatch controls.
+- **Designed and developed** GPU cluster assembly, training and inference workflows, Kueue quota and topology integration, checkpoint recovery, hardware-aware inference routing and scoped access to native Kubernetes resources.
 
 ## Architecture & Key Decisions
 
@@ -56,27 +56,33 @@ flowchart TB
     Portal --> K8s
 
     subgraph Runtime["Automated GPU Cluster Runtime"]
-        Kueue["Kueue Quotas &<br/>Topology-Aware Gang Scheduler"]
+        Kueue["Kueue admission and topology assignment"]
+        Pods["Kubernetes scheduling and pod readiness"]
         Train["Distributed Training<br/>PyTorchJob · FSDP / DeepSpeed · NCCL/RDMA"]
         Serve["Managed Inference Router<br/>L4 Low-Power Pool · HBM A100/H100/B200 Pool"]
         Heal["Self-Healing Agents<br/>DCGM / Xid / RDMA Checks → Drain & Auto-Resume"]
     end
 
-    K8s --> Kueue --> Train & Serve
+    K8s --> Kueue --> Pods --> Train
+    K8s --> Serve
     Heal --> K8s
 ```
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
 | User abstraction model | Intent-driven Portal/SDK + progressive-disclosure K8s CRD escape hatch | Fully opaque SaaS wrapper or raw DIY Kubernetes | Stricter CRD RBAC boundaries to maintain, unblocking both ML researchers and enterprise GitOps teams |
-| Distributed job scheduling | Kueue hierarchical quotas + NVLink/RDMA topology-aware gang scheduling | Default per-pod Kubernetes scheduling | Jobs wait for atomic all-or-nothing gang capacity, eliminating partial-allocation deadlocks and stragglers |
-| Inference hardware tiering | Route OCR/small embeddings/light LLMs to low-power L4 pools; heavy VLMs/long-context LLMs to HBM pools | Homogeneous flagship HBM GPUs for all traffic | Multi-pool routing logic, dramatically improving cost/watt on light media and embedding workloads |
+| Distributed training | Kueue quota admission and topology assignment, followed by pod scheduling | Independent pod requests without workload admission | Admission can succeed while a rank remains pending. The job still needs a readiness deadline. |
+| Inference hardware | Route lighter OCR and embedding workloads to L4 pools and larger models to high-memory GPUs | One GPU class for all requests | More placement rules and separate capacity planning per pool |
 
 ## Implementation Highlights
 
 - **Automated goodput recovery:** Background agents monitor GPU Xid faults, NVLink degradation, thermal throttling, RDMA link health, and storage latency—automatically cordoning/replacing faulty nodes and rescheduling training jobs from their latest checkpoint.
-- **Managed serving optimizations:** Configures model weight caching, MIG/time-slicing GPU partitioning, KV-cache-aware request routing, and zero-downtime rolling model rollouts.
+- **Serving.** Model weight caching, GPU partitioning, KV-cache-aware routing and rolling model replacement support the inference pools.
 - **Interactive-to-distributed handoff:** Persistent GPU JupyterLab/VS Code "Spaces" share pre-mounted parallel storage and container runtimes so interactive prototypes promote directly into multi-node training jobs.
+
+### When the last rank cannot start
+
+[Kueue topology-aware scheduling](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/) assigns a workload to topology domains. Even with quota reserved, Kubernetes must bind pods and the training runtime must establish communication among ranks. A pending final pod can leave every other GPU waiting. With [waitForPodsReady](https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/) configured, a readiness timeout can evict and requeue the workload. This behavior depends on release and configuration. Admission alone offers no simultaneous-start guarantee.
 
 ## Results & Verification
 
@@ -85,9 +91,9 @@ flowchart TB
 
 ## Lessons Learned
 
-- **Goodput beats raw FLOPS:** On multi-node training clusters, automated fault detection and checkpoint auto-resume recover far more real training progress than micro-optimizing single-node utilization alone.
-- **Never trap advanced users inside your UI:** Supporting native `PyTorchJob`, `InferenceService`, and `ClusterQueue` manifests alongside the SDK turned platform teams from critics into adopters.
+- **Measure completed work.** If a node fails after a checkpoint, record the last durable step, failure time, replacement readiness and first new step after replay. Compare net completed steps per allocated GPU-hour across runs. For inference, compare cost and energy per completed request at the same latency target.
+- **Keep native interfaces available.** Platform teams can inspect pending jobs and use existing GitOps workflows alongside the SDK.
 
 ## References
 
-- [About — LINE Plus Experience](/about/)
+- [Kueue workload readiness](https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/)

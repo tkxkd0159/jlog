@@ -1,7 +1,8 @@
 ---
 title: "Designing a Credit-Optimized Multi-Stage DevSecOps Pipeline"
-description: "Why buying a single enterprise AppSec suite for every SDLC stage burns budget and creates alert fatigue—and how pairing Snyk Enterprise SAST/SCA with open-source controls covers commit, CI, staging DAST, and K8s runtime."
+description: "How we compared developer-based and artifact-based licensing costs while assigning ownership of quality checks across the delivery pipeline."
 pubDatetime: 2026-12-05T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: engineering-insights
 tags:
   - devsecops
@@ -13,9 +14,9 @@ featured: false
 draft: false
 ---
 
-Enterprise security platforms make it easy to click "enable" on every module—secrets scanning, SAST, SCA, container scanning, IaC, and dynamic web scanning—under one credit-based license. In microservice organizations, that convenience quickly turns into two problems: **runaway credit consumption** (charging per container image or per staging endpoint scales linearly with microservice count) and **duplicate security alerts** when CI quality gates overlap with AppSec scanners.
+Our budget depended on three different counts. A developer could maintain several services, one service could publish several images, and several services could share one staging target. Treating every module in a commercial suite as a per-developer expense hid those differences.
 
-Rather than treating DevSecOps as an all-commercial or all-open-source binary, we engineered a **four-stage hybrid pipeline** that concentrates commercial Snyk Enterprise credits strictly where commercial analysis has a decisive edge—**data-flow SAST and reachability-based SCA**—while replacing commodity or linearly priced domains with best-in-class open-source tools.
+We reserved Snyk Enterprise credits for code and dependency analysis. For the other stages we compared recurring license consumption with the maintenance cost of operating separate tools. This is an account of that allocation, using illustrative units as of December 2026. The figures below are assumptions for comparison, not a vendor price list.
 
 ## The four-stage hybrid architecture
 
@@ -46,31 +47,28 @@ flowchart LR
 
 ### Tool allocation & credit-optimization rationale
 
-| Stage | Security Domain | Tool | License Model | Rationale |
-| --- | --- | --- | --- | --- |
-| **1. Code & Commit** | Pre-commit secret prevention | **Gitleaks** | Open Source | Blocks hardcoded credentials locally *before* Git history; avoids `0.66` credits/dev/day on Snyk Secrets |
-| **2. Build & PR (CI)** | SAST & SCA (AppSec Core) | **Snyk Enterprise** (Code + Open Source) | Commercial (`2.0` credits/dev/day) | High-ROI commercial core: low-false-positive data-flow SAST, reachability SCA, auto-fix PRs, centralized SBOM/license governance |
-| **2. Build & PR (CI)** | Container image & IaC scan | **Trivy** | Open Source | Scans OS/base-layer CVEs and Terraform/K8s manifests without burning `0.33` credits per monitored image/day |
-| **2. Build & PR (CI)** | Maintainability & reliability | **SonarQube Community** | Open Source | Enforces coverage, complexity, and non-security bug gates; overlapping security rules **disabled** |
-| **3. Staging (CD)** | Fast infra & CVE scan | **Nuclei** | Open Source | 2–3 min per-deploy check for exposed paths (`/actuator`, `.env`, debug routes) and known CVEs |
-| **3. Staging (CD)** | Deep web & API DAST | **OWASP ZAP** | Open Source | Nightly authenticated OpenAPI/Swagger active scan without paying `3.0` credits/target/day (`~$90/mo/target`) |
-| **4. Production (K8s)** | Cluster posture & drift | **Kubescape** | Open Source | Continuously audits live K8s API state & RBAC drift against NSA/CISA and MITRE ATT&CK |
-| **4. Production (K8s)** | Real-time runtime defense | **Falco + Falcosidekick** | Open Source | Kernel syscall intrusion detection via modern eBPF DaemonSet routing alerts directly to Slack |
+| Stage | Responsibility | Tool | Illustrative daily credits for the commercial option |
+| --- | --- | --- | ---: |
+| Commit | Early developer feedback | Gitleaks | 0.66 per active developer |
+| Build and PR | Code and dependency analysis | Snyk Code and Open Source | 2.0 per active developer combined |
+| Build and PR | Container and infrastructure checks | Trivy | 0.33 per monitored image, excluding separate infrastructure charges |
+| Build and PR | Coverage and maintainability | SonarQube Community | Outside this comparison |
+| Staging | Deployment feedback and scheduled checks | Nuclei and OWASP ZAP | 3.0 per monitored target |
+| Production | Posture and runtime monitoring | Kubescape and Falco | Outside this comparison |
+
+For a 30-day example, one target consumes **90 credits**. Converting that to currency requires a contracted rate. Count active developers, monitored images and targets separately for each billable day. A new release only increases image charges if it increases the number of images counted by the plan. A new service behind an existing staging target may leave the target count unchanged.
+
+For daily counts $D$, $I$ and $T$, the illustrative commercial modules above consume $2.66D + 0.33I + 3T$ credits per day. The selected commercial subset consumes $2D$. The difference is a credit estimate. To estimate net savings, include compute, upgrades, triage time and support for the replacement tools.
 
 ## Four engineering judgments behind the split
 
-### 1. Stop secrets on the laptop, not in CI
+### 1. Distinguish early feedback from shared enforcement
 
-Running secret scanning in CI is a classic shift-left anti-pattern: **the instant a secret hits a remote Git branch, it is in Git history and must be treated as compromised and rotated.**
-
-Running **Gitleaks** as a local `pre-commit` hook stops leaked API keys and credentials before the commit even completes—solving the problem earlier *and* avoiding `0.66` credits/dev/day for CI-side secret scanning.
+A local [Git hook](https://git-scm.com/docs/githooks) provides feedback before a developer commits. It covers the environments where it runs. A shared check can still provide independent coverage across the team. This distinction matters when estimating how much maintenance the local workflow removes.
 
 ### 2. Concentrate commercial credits where analysis depth actually pays off
 
-Not all static analysis is equal:
-
-- **Where Snyk Enterprise wins (`2.0` credits/dev/day):** Inter-procedural data-flow SAST (**Snyk Code**, `1.0` credit/dev/day) dramatically lowers false positives compared to regex/AST linters, and **Snyk Open Source** (`1.0` credit/dev/day) delivers reachability analysis, automated upgrade PRs, and organization-wide SBOM/license governance.
-- **Where per-artifact pricing breaks down:** Container image scanning at `0.33` credits per monitored image/day scales linearly with every microservice and release tag. **Trivy** scans built Docker layers and Terraform/Kubernetes manifests right inside CI with high CVE accuracy and zero per-image tax. *(If centralized SBOM tracking is mandatory for a small set of internet-facing services, Snyk Container can still be enabled selectively on those images alone.)*
+We assigned the commercial budget to code and dependency analysis because teams used its centralized reporting and remediation workflow. The commercial core in the example costs one credit per active developer per day for each module. Our container workflow runs in CI and consumes compute there. Its economics depend on how many images would otherwise remain billable.
 
 ### 3. Eliminate duplicate security gates to prevent alert fatigue
 
@@ -83,13 +81,10 @@ Our rule was strict **separation of concerns**:
 
 ### 4. Split staging DAST by cadence, and defend Kubernetes at the kernel
 
-Static analysis cannot catch misconfigured reverse proxies, broken CORS headers, auth middleware bypasses, or runtime container escapes.
-
-- **Two-speed staging DAST:** Paying `3.0` credits/target/day (`~$90/month` per staging endpoint) discourages teams from scanning internal microservices. Instead, **Nuclei** runs on *every* staging deployment (finishing in 2–3 minutes to catch exposed `/actuator`, `.env`, debug endpoints, and fresh CVEs), while **OWASP ZAP** runs as a **nightly authenticated job** against web UIs and OpenAPI/Swagger specifications—catching SQLi, XSS, and broken access control without slowing daytime PR merges.
-- **Posture + kernel runtime in production:** Static IaC scans miss manual `kubectl` hotfixes and RBAC privilege drift. **Kubescape** continuously evaluates live Kubernetes API state against **NSA/CISA** hardening guidelines and **MITRE ATT&CK** matrices, while **Falco** runs as a lightweight DaemonSet using its **modern eBPF probe** (avoiding fragile kernel-module builds) to inspect Linux syscalls in real time—flagging unexpected shells inside pods, `/etc/shadow` reads, or unauthorized outbound connections via **Falcosidekick** straight to Slack incident channels.
+Staging checks and production monitoring answer different questions. We separated deployment feedback from longer scheduled work and assigned production alerts to an operational owner. The relevant measures are delay added to a deployment, time until a result is reviewed and ongoing support effort.
 
 ## Takeaways
 
-- **Match licensing model to scaling dimension.** Per-developer licenses make sense when they fund deep analysis (SAST/reachability SCA); per-image or per-endpoint licenses punish microservice architectures and belong in open-source CI/CD tooling.
-- **One source of truth per finding class.** Disabling overlapping security rules in SonarQube did more for developer adoption than adding another scanner ever could.
-- **Decouple fast PR checks from deep active scans.** Keeping pre-commit (seconds), CI (minutes), staging deploy checks (2–3 min), and nightly DAST (hours) in separate feedback loops preserves delivery velocity without leaving runtime blind spots.
+- Count the billable units for each module before projecting cost across a fleet.
+- Give each class of finding a primary owner and track duplicate reports to evaluate the split.
+- Compare license savings with the staff time and infrastructure needed to operate the alternatives.

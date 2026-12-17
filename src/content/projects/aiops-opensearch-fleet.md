@@ -1,10 +1,10 @@
 ---
-title: "AIOps for Distributed OpenSearch Fleets"
+title: "AIOps for DBaaS"
 description: "End-to-end agent-based investigation and remediation platform separating probabilistic LLM diagnosis from deterministic production execution across managed OpenSearch clusters."
 type: professional
 org: "LINE Plus"
 role: "Lead Software Engineer"
-impact: "Architected and built an end-to-end AIOps platform combining tiered OpenSearch HCAD/RCF anomaly detection, MWMBR SLO burn-rate alerting, MCP query/mutation boundaries, and revision-bound policy gates."
+impact: "Kept SLO paging independent of model availability and routed proposed changes through revision-bound approval and verification."
 startDate: "2026-01"
 endDate: null
 domains:
@@ -12,13 +12,14 @@ domains:
   - Distributed Systems
   - SRE Automation
 stack:
-  - OpenSearch HCAD / RCF
+  - OpenSearch
   - Kafka
-  - CloudEvents
-  - Observability MCP
-  - Ops MCP
+  - CloudEvent
+  - MCP
   - Kubernetes
   - Transactional Workflow Store
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
   - "Zero paging dependency on LLM availability by isolating SLO burn-rate & HCAD detection from investigation"
   - "Strict diagnosis-vs-mutation boundary via read-only Observability MCP, revision-bound Policy Gate, and Ops MCP"
@@ -52,9 +53,11 @@ An end-to-end **agent-based AIOps platform** designed to automate multi-signal t
 ```mermaid
 flowchart LR
     Fleet["OpenSearch Fleet"] --> Det["Tiered HCAD/RCF (1m/10m)<br/>& MWMBR SLO Alerts"]
-    Det --> Kafka[["Kafka (signals → incidents)"]]
-    Kafka --> Corr["Correlator + Outbox"] --> State[("Transactional<br/>Workflow Store")]
-    State <--> Orch["Orchestrator"]
+    Det -->|"SLO pages"| Page["PagerDuty"]
+    Det --> Signals[["Kafka signals"]]
+    Signals --> Corr["Correlator"] --> State[("Workflow store and outbox")]
+    State --> Publisher["Outbox publisher"] --> Incidents[["Kafka incidents"]] --> Orch["Orchestrator"]
+    State <--> Orch
     Orch --> Agent["Investigation Agent"] --> ObsMCP(["Observability MCP<br/>(Read-Only Governor)"])
     Orch --> Policy["Policy Gate &<br/>Human Approval"]
     Policy --> Exec["Runbook Executor"] --> OpsMCP(["Ops MCP<br/>(Sole Mutation Gateway)"]) --> Fleet
@@ -63,9 +66,9 @@ flowchart LR
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
-| Detection & paging | Independent MWMBR SLO alerts + tiered HCAD/RCF | LLM-in-the-loop alerting | Separate detector/alert pipeline to maintain, keeping paging 100% available during model outages |
+| Detection and paging | Direct SLO pages and separate anomaly notifications | Require model inference for paging | The paging path makes no model calls and still depends on telemetry and delivery |
 | Unit of investigation | Correlated incidents via Kafka + transactional outbox | One agent per raw alert | Small correlation window delay, preventing alert storms from spawning competing agents |
-| Mutation authority | Typed runbook proposals → revision-bound Policy Gate → Ops MCP | Free-form agent tool execution | Slower expansion per runbook, eliminating unauthorized or arbitrary production mutations |
+| Mutation authority | Typed proposals, revision-bound decisions and Ops MCP | Free-form agent execution | Each runbook needs its own reviewed preconditions and recovery path |
 | Telemetry isolation | Dedicated AIOps OpenSearch domain + bounded read governor | Querying affected production clusters directly | Extra storage footprint for mirrored Tier 1 KPIs, protecting degraded clusters from diagnostic overload |
 
 ## Implementation Highlights
@@ -76,13 +79,14 @@ flowchart LR
 
 ## Results & Verification
 
-- **Staged autonomy roadmap:** Progresses per runbook from recommendation-only validation against on-call decisions, to human-approved execution, to bounded autonomous execution tracked by verified recovery rate, harmful-action rate, and operator effort.
-- **Fleet safety invariants:** Per-cluster serialization, fleet-wide concurrency caps, cooldowns, and separate detector-health monitoring ensure neither silent detector failure nor runaway automation can compromise fleet availability.
+- **Paging dependency.** Rules send customer-impact pages without waiting for inference or the workflow store. A useful outage drill disables each dependency separately and verifies that a qualifying burn still reaches on-call while affected workflows stop.
+- **Execution acceptance test.** Simulate losing the response to an approved scale-out. The executor should recognize the same operation on the resource and verify convergence without adding another node. If the target changed, it should stop for a new policy decision.
 
 ## Lessons Learned
 
 - **API `200 OK` is not recovery:** Closing an incident before observing stabilized customer SLIs hides partial remediations; naive rollback (like scaling back in during shard relocation) can be riskier than holding added capacity.
-- **Model memory tracks entity cardinality, not interval:** Stretching Tier 2 intervals lowers query load, while JVM heap (`model_max_size_percent`) still scales with active service count.
+- **Size detectors by active entities.** A longer interval reduces query frequency. It does not by itself reduce the number of models held in memory.
+- **Expand authority per runbook.** Compare recommendations with human decisions before allowing approved execution. For autonomous execution, require recovery and harmful-action counts with the number of actions reviewed. These are rollout criteria, not measured fleet outcomes.
 
 ## References
 

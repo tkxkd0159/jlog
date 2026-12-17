@@ -1,7 +1,8 @@
 ---
 title: "Designing Sharded-Cluster Point-in-Time Recovery for Managed MongoDB"
-description: "Coordinating majority-committed oplog archiving, fenced writer epochs, global safe-restore watermarks, and out-of-place cluster recovery across sharded MongoDB deployments."
+description: "How majority-committed oplog capture, writer fencing and a shared coverage window constrain out-of-place recovery of sharded MongoDB clusters."
 pubDatetime: 2026-08-15T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: system-design
 tags:
   - mongodb
@@ -15,7 +16,7 @@ draft: false
 
 Scheduled nightly dumps protect against total cluster loss, not a bad deployment that corrupts orders and payments across multiple shards at 14:32. Point-in-Time Recovery (PITR) for a **single replica set** is already tricky; extending it to a **sharded MongoDB cluster** adds cross-shard logical-time alignment, Config Server Replica Set (CSRS) routing consistency, distributed transaction atomicity, and continuous archiver failover.
 
-This post covers the architecture and correctness invariants behind the sharded-cluster PITR subsystem of the Managed MongoDB platform I designed and built end-to-end (see [Designing a Managed MongoDB Platform on Kubernetes and Cloud VMs](/posts/designing-a-managed-mongodb-platform-on-kubernetes/) for the broader control-plane, rolling-upgrade, and security architecture), along with a production TLS connection-latency bottleneck resolved via OCSP stapling.
+I built this recovery subsystem as part of the [Managed MongoDB platform](/posts/designing-a-managed-mongodb-platform-on-kubernetes/). The first question during recovery is how far the logs extend on every replica set. The harder question is whether the data, routing metadata and transaction decisions can all describe the same point in time.
 
 ## Why naive sharded backups break PITR
 
@@ -59,13 +60,15 @@ flowchart TB
     AC & A1 & AN -->|"fenced commit (writer_epoch)"| Cat
 
     Orch -->|"resolve common logical timestamp"| Cat
-    Orch -->|"provision isolated VMs & restore"| Target
+    Orch -->|"Intersect coverage and validate decisions"| Cat
     Obj -->|"base + bounded oplog replay"| Target
 ```
 
 ### 1. Majority-committed oplog capture
 
-Dedicated archiver agents tail `local.oplog.rs` for each data shard and the CSRS, preferring secondary members to keep read load off primaries. Crucially, each agent buffers entries locally and **archives only through the replica set's observed `lastCommittedOpTime`**. Uncommitted writes on a partitioned primary never cross into durable recovery storage.
+Dedicated archivers tail `local.oplog.rs` for each shard and the CSRS, preferring secondaries. An agent buffers entries and uses its member’s [lastCommittedOpTime](https://www.mongodb.com/docs/manual/reference/command/replSetGetStatus/) as an upper bound. The bound applies to that replication history. A commit point observed after a rollback cannot validate buffered entries from the old branch.
+
+The continuity check needs both the checkpoint timestamp and its term. On a history change, discard unverified buffered entries and locate the last durable checkpoint on the current branch before resuming. If the local node is behind, wait for catch-up. If its [oplog](https://www.mongodb.com/docs/manual/core/replica-set-oplog/) has rolled past the checkpoint, waiting cannot recover the missing link. Seek another verified source or stop advancing the window and take a new base.
 
 To avoid stalling the cluster-wide watermark when a shard receives no user writes, idle shards advance through actual committed no-op coverage rather than trusting an agent's wall-clock heartbeat.
 
@@ -80,30 +83,51 @@ A common mistake in distributed archivers is conflating leader election with sto
 | Concurrent upload colliding on an object path | **Conditional object creation** in object storage | Prevents a late or retried upload from silently overwriting an already-written chunk object. |
 | Silent gap from storage outage or local oplog wrap | **Contiguous chain validation** | Only an unbroken, verified sequence of chunk boundaries advances the advertised restore watermark. |
 
-When an active archiver crashes, loses its lease, or its local MongoDB node is promoted to primary, the replacement agent resumes strictly from the last durable catalog checkpoint, waits for its local oplog to cover that checkpoint, and publishes under a strictly higher `writer_epoch`.
+When an archiver loses its lease, its replacement starts from the last durable catalog checkpoint under a higher `writer_epoch`. The epoch controls who can publish. It does not establish which history is valid.
 
-### 3. Global safe-restore window and logical timestamps
+### 3. Intersecting the candidate restore windows
 
 A cluster-wide PITR target is never just a wall-clock string. MongoDB oplog entries are ordered by BSON `Timestamp(t, i)` (seconds + ordinal increment), and multiple mutations frequently share the same second.
 
-The recovery catalog computes the **global safe-restore window** $[T_{\text{start}}, T_{\text{end}}]$ across the CSRS and every shard $s \in \mathcal{S}$:
+For a compatible set of bases, the catalog intersects the contiguous ranges for the CSRS and every shard. The result is a **candidate coverage window**.
 
 $$
 T_{\text{start}} = \max_{s \in \mathcal{S} \cup \{\text{CSRS}\}} T_{\text{base}}(s), \qquad
 T_{\text{end}} = \min_{s \in \mathcal{S} \cup \{\text{CSRS}\}} T_{\text{contiguous\_watermark}}(s)
 $$
 
-- **Window enforcement:** Any missing chunk on a single shard, missing CSRS coverage, or incompatible topology epoch restricts the advertised window. Requests targeting an uncovered gap are rejected upfront rather than failing mid-restore.
+- **Window enforcement.** Reject the plan if $T_{\text{start}} > T_{\text{end}}$. A gap ends the usable range for that base even if later chunks exist. A timestamp inside the intersection still needs a consistent base, routing metadata and transaction evidence.
 - **Topology changes:** Adding/removing shards or resharding shifts cluster routing metadata across boundaries that simple oplog replay cannot safely span. The catalog enforces a **new base-backup rebaseline** across topology epochs and prevents restore plans from crossing an unsupported boundary.
 
 ### 4. Out-of-place recovery and consistency subtleties
 
-Recovery provisions a brand-new isolated cluster, loads base backups, replays oplog history up to the exact resolved logical timestamp, updates cluster identity and routing metadata through the supported restore procedure, and runs application + routing validation before any controlled endpoint cutover. The corrupted source cluster remains intact for forensics.
+Recovery provisions an isolated cluster, loads compatible base backups and plans transaction-aware replay. Updating cluster identity and routing metadata follows the [restore procedure for the target deployment](https://www.mongodb.com/docs/manual/tutorial/restore-sharded-cluster/). Application and routing checks must pass before endpoint cutover. The source remains intact for investigation.
 
 Two subtle correctness boundaries must be respected in any sharded MongoDB PITR implementation:
 
 - **Base-backup consistency vs. online disruption.** Logical `mongodump` and physical snapshots / `$backupCursor` represent fundamentally different consistency models. Stopping the balancer alone does not make a naive sharded `mongodump` globally consistent across active writes; physical cluster snapshots or coordinated fencing must establish the base boundary.
-- **Distributed transactions across the stop timestamp.** Stopping replay at a common logical timestamp is not sufficient on its own for prepared multi-shard transactions. Using raw `applyOps` without transaction-aware state resolution can leave one shard committed and another orphaned; prepared participants must resolve strictly according to the durable transaction coordinator decision rather than being blanket-aborted at the replay cutoff.
+- **Distributed transactions.** The logical commit timestamp and the oplog entries recording the decision can differ. The [MongoDB 8.0 transaction coordinator](https://raw.githubusercontent.com/mongodb/mongo/r8.0.0/src/mongo/db/s/transaction_coordinator.cpp) persists the decision before sending commit instructions to participants.
+
+Consider a transfer between two shards. Let C be its logical commit timestamp. The following is a recovery test case.
+
+```mermaid
+sequenceDiagram
+    participant A as Shard A
+    participant K as Coordinator
+    participant B as Shard B
+    A->>K: Prepared debit
+    B->>K: Prepared credit
+    K->>K: Choose C and persist commit decision
+    K->>A: Commit at C
+    A->>A: Record debit commit in oplog
+    Note over A,B: Replay cutoff can fall between participant records
+    K->>B: Delayed commit at C
+    B->>B: Record credit commit in oplog
+```
+
+For an inclusive target before C, neither effect belongs in the recovered state. At or after C, a confirmed commit requires **both** effects, even if the credit’s local commit record arrived later. An abort contributes neither. The planner may need evidence beyond the requested timestamp to resolve prepared participants. Reading that evidence does not authorize replay of unrelated later writes. If the restore tooling cannot establish the outcome and reconstruct both sides, reject the target.
+
+The same principle applies to a chunk migration. Compare the CSRS owner at the target with the source and destination shard inventories and query through `mongos`. Assert that the routed result contains every expected key exactly once. Count any orphan copies separately. Adding raw counts across shards can double-count a migrating range.
 
 ## Balancing freshness, retention, and object-storage cost
 
@@ -111,7 +135,7 @@ Continuous archiving exposes an explicit freshness-versus-cost curve. Our baseli
 
 | Parameter | Baseline Policy | Design Rationale |
 | --- | --- | --- |
-| Base backup interval | `24 h` | Bounds maximum oplog replay volume during recovery (RTO). |
+| Base backup interval | `24 h` | Limits nominal replay age after successful backups. Write rate and replay throughput determine elapsed time. |
 | Local oplog retention target | `48 h` | Absorbs multi-hour object-storage outages before history wraps and forces a rebaseline. |
 | Chunk flush threshold | `10 s` or `8 MB` | Bounds normal-operation archive lag without generating excessive small-object PUTs on high-write shards. |
 | Archiver lease TTL / renewal | `15 s` / `5 s` | Fast failover on agent crash without false handovers during short GC pauses. |
@@ -122,19 +146,7 @@ Crucially, **a 10-second flush buffer is not an unconditional 10-second RPO guar
 
 All service-component traffic—database membership, archiver agents, orchestration control plane, catalog, and storage paths—runs over **mTLS** with automated certificate renewal. Backup objects and database credentials are protected with envelope encryption where **Data Encryption Keys (DEKs)** are wrapped by versioned **Key Encryption Keys (KEKs)**.
 
-Retaining the KEK version identifier alongside each encrypted backup artifact ensures that rotating the active wrapping key never breaks restoration of older base backups or oplog chunks inside the retention window.
-
-## Sidebar: eliminating 10-second TLS bootstrap latency with OCSP stapling
-
-While operating the managed MongoDB platform in private Kubernetes environments, clients connecting to staging sharded clusters experienced **~10 seconds of initial connection latency**, compared to **~700 ms** from local machines.
-
-Tracing the MongoDB Go Driver connection handshake revealed the root cause:
-
-1. Server certificates carried an **OCSP (Online Certificate Status Protocol)** responder URL, and the Go driver performs active OCSP verification during TLS handshakes by default.
-2. Private Kubernetes pods blocked outbound egress to the external OCSP responder.
-3. Because a 3-`mongos` sharded cluster opens initial ping and SDAM topology-monitoring connections across multiple goroutines, the driver hit **two sequential 5-second OCSP timeout contexts** before falling back (`5s + 5s ≈ 10s`).
-
-Disabling OCSP verification on clients or punching outbound egress holes from every tenant cluster would weaken revocation hygiene and expand network blast radius. Instead, we deployed **server-side OCSP stapling** across the managed MongoDB fleet: the server periodically fetches and caches the CA-signed OCSP response and staples it directly into the TLS handshake. Client connection latency dropped from **~10 s to sub-second** while preserving strict certificate revocation checking with zero client-side workarounds. See [Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) for the detailed root-cause breakdown.
+Each artifact identifies its KEK version. Keep the corresponding version available to the restore service until all dependent backups expire or are successfully rewrapped. A rotation drill should restore the oldest retained base and replay newer chunks encrypted under a different version.
 
 ## Verification checklist for production readiness
 

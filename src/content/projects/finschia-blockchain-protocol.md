@@ -1,10 +1,10 @@
 ---
 title: "Finschia L1/L2 Blockchain Protocol, Consensus & Interoperability"
-description: "Core protocol engineering across Finschia Layer 1 (48 merged SDK PRs), Ostracon VRF-based BFT consensus, cross-chain IBC interoperability, and a Rollkit-based Layer 2 optimistic rollup framework."
+description: "Finschia consensus, 48 merged SDK pull requests, bidirectional Cosmos IBC tests and a Rollkit proof of concept."
 type: professional
 org: "LINE Next"
 role: "Software Engineer"
-impact: "Engineered VRF-based BFT proposer election in Ostracon, authored 48 merged PRs in finschia-sdk, delivered bidirectional IBC interoperability with standard Cosmos chains, and built Finschia's modular L2 rollup framework."
+impact: "Authored 48 merged Finschia SDK pull requests, tested bidirectional ICS-20 transfers and implemented batch and state commitment support for a Rollkit proof of concept."
 startDate: "2022-01"
 endDate: "2024-07"
 domains:
@@ -16,14 +16,14 @@ stack:
   - Rust (Hermes Relayer)
   - Cosmos SDK (finschia-sdk)
   - Ostracon BFT (VRF)
-  - IBC (ibc-go)
+  - IBC
   - Rollkit
   - CosmWasm
   - gRPC / Protobuf
 outcomes:
-  - "Eliminated BFT proposer predictability via chained VRF election while preserving Tendermint PoLC fast finality"
-  - "48 merged PRs in finschia-sdk (x/fbridge, gas refunds, dynamic block gas, PGO/AutoFDO, gRPC refactor) + CertiK audit lead"
-  - "Delivered bidirectional Cosmos IBC interoperability (upstream Hermes/Cosmos PRs) and a modular Rollkit L2 rollup stack"
+  - "Developed VRF-based proposer election to limit advance knowledge of future leaders in Tendermint-style BFT"
+  - "48 merged SDK pull requests across bridging, fee handling, server architecture and tooling"
+  - "Verified bidirectional transfers with standard Cosmos SDK chains and contributed upstream Hermes fixes"
 tags:
   - consensus
   - blockchain
@@ -41,10 +41,10 @@ draft: false
 
 Engineered core consensus, Layer 1 state-machine modules, cross-chain interoperability, and Layer 2 scaling across the **Finschia** blockchain ecosystem:
 
-1. **Ostracon VRF-Based BFT Consensus:** Replaced deterministic Tendermint Round-Robin proposer selection with Verifiable Random Function (VRF) election to neutralize targeted DDoS and censorship while retaining `PoLC` fast finality.
-2. **Finschia Core L1 (`finschia-sdk`):** Authored **48 merged PRs** spanning cross-chain bridging (`x/fbridge`), fee/gas economics, Go PGO/AutoFDO compiler optimization, and gRPC server architecture, and led the external **CertiK** security audit.
+1. **Ostracon VRF-Based BFT Consensus:** Developed an internal VRF-based alternative to weighted round-robin scheduling. The design goal was to shorten the time a future leader is identifiable while preserving the voting and locking rules.
+2. **Finschia SDK.** My 48 merged pull requests span bridging, gas accounting, server changes, tooling and backports.
 3. **Cross-Chain IBC Interoperability:** Integrated `ibc-go` and patched protocol/relayer incompatibilities across `finschia-sdk`, `Ostracon`, and the Rust `Hermes` relayer to enable trust-minimized ICS-20 transfers with vanilla Cosmos SDK chains.
-4. **Finschia L2 Rollup Framework:** Built an optimistic Layer 2 rollup stack on Rollkit (`finschia-rdk`) anchored to custom L1 Data Availability, Canonical/State Commitment Chain, and fraud-proof Settlement modules.
+4. **L2 proof of concept.** Our team integrated Rollkit execution with L1 batch publication, a rollup registry and a settlement demonstration.
 
 ## Problem Statement & Constraints
 
@@ -55,29 +55,29 @@ Engineered core consensus, Layer 1 state-machine modules, cross-chain interopera
 
 ## Role & Ownership
 
-- **Consensus & L1 core development:** Designed and implemented VRF proposer election in Ostracon; implemented `x/fbridge`, post-execution unused gas refunds, dynamic max block gas adjustment, `lbm-proxy` permissioned `TxFilterDecorator`, concurrent `grpc-gateway` refactoring, and Go 1.20 PGO/AutoFDO pipelines; led the CertiK audit and contributed upstream bug fixes to `cosmos/cosmos-sdk`.
-- **IBC & L2 Rollup engineering:** Resolved Ostracon/Finschia light-client, protobuf, and event-parser mismatches; contributed upstream patches to `informalsystems/hermes`; built the L1 `L2 Module` (`Rollup`, `DA`, `Settlement`), custom Rollkit DA Layer Client, IBC native token bridge flow, and multi-chain E2E test harnesses; conducted protocol research on finality, forced inclusion, and shared sequencing.
+- **Consensus and core SDK.** I developed internal VRF proposer election, implemented bridge transfers, unused gas refunds and dynamic block gas limits, and worked on the gRPC gateway and Go profile-guided builds. I also coordinated the external CertiK audit.
+- **Interoperability and rollups.** I worked on light-client compatibility, upstream relayer fixes, the Rollkit DA client, IBC transfer flows and multi-chain tests. My L1 contributions included [Canonical Chain batches](https://github.com/Finschia/finschia-sdk/pull/1088) and [State Commitment Chain support](https://github.com/Finschia/finschia-sdk/pull/1100). Other team members authored the [registry](https://github.com/Finschia/finschia-sdk/pull/1034) and [settlement module](https://github.com/Finschia/finschia-sdk/pull/1048).
 
 ## Architecture & Key Decisions
 
 ```mermaid
 flowchart TB
-    subgraph L2["Finschia L2 Rollups (finschia-rdk / Rollkit)"]
+    subgraph L2["L2 proof of concept (Rollkit)"]
         Seq["L2 Sequencer<br/>token · collection · CosmWasm"]
         Prover["L2 Prover / Challenger<br/>Batch Re-Execution & Fraud Proofs"]
     end
 
     subgraph L1["Finschia Layer 1 (finschia-sdk)"]
-        L2Mod["L1 L2 Module<br/>Rollup Registry · DA (CC/SCC) · Settlement"]
+        L2Mod["L1 registry, DA and settlement demo"]
         Core["Core Modules<br/>x/fbridge · Gas Refund · Dynamic Block Gas"]
         IBC["IBC (ibc-go · 07-tendermint)"]
-        Ostracon["Ostracon BFT Consensus<br/>Chained VRF Election + PoLC Locking"]
+        Ostracon["Ostracon BFT Consensus<br/>VRF Election + PoLC Locking"]
     end
 
     Ext["Standard Cosmos SDK Chains<br/>(via Patched Hermes Relayer)"]
 
     Seq -->|"Append Batch (DA Client)"| L2Mod
-    Prover -->|"Retrieve Batch / InitiateChallenge"| L2Mod
+    Prover -->|"Retrieve batch and start challenge"| L2Mod
     Seq <-->|"Native FNSA (ibc-transfer)"| IBC
     IBC <-->|"Bidirectional ICS-20 Packets"| Ext
     L2Mod & Core & IBC --> Ostracon
@@ -85,10 +85,10 @@ flowchart TB
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
-| VRF seed derivation | Chain solely from prior winning VRF output: $\alpha_n = \operatorname{Hash}(\beta_{n-1} \parallel \text{round})$, weighted by `beta * VP` | Hashing mutable previous block headers or keeping Round-Robin | Pre-propose EC verification and $O(N^2)$ broadcast overhead, completely eliminating proposer content grinding and schedule predictability |
+| Proposer selection | Verifiable randomness for leader selection | Deterministic weighted round-robin | Limits schedule lookahead at the cost of proof verification and more variable gaps between turns |
 | L1 gas UX & throughput | Post-execution unused gas refund + congestion-driven dynamic `max_block_gas` | Static governance-only block gas and full limit burn | Slight per-tx accounting overhead, eliminating overestimation penalties and manual governance lag |
 | IBC compatibility strategy | Align Ostracon protobuf pubkeys/PEG event parser + upstream fault-tolerant Hermes relayer patches | Maintaining a closed, Finschia-only relayer fork | Deeper cross-repo protocol debugging, enabling standard ecosystem relayers to bridge Finschia and Cosmos chains |
-| L2 data availability & gas | Persist L2 batches in L1 `DA` module (`CC`/`SCC`) + bridge native `FNSA` via `ibc-transfer` | Standalone L2 gas tokens and off-chain custody bridges | L1 block-space cost scales with batch frequency, inheriting L1 DA/settlement security and unified token UX |
+| L2 data availability and gas | Publish batches and state commitments on L1, represent FNSA on L2 through IBC | Separate L2 assets and off-chain storage | L1 publication costs block space. Withdrawal safety also requires enforcing dispute outcomes. |
 
 ## Implementation Highlights
 
@@ -97,16 +97,16 @@ flowchart TB
 
 ## Results & Verification
 
-- **48 merged PRs in `finschia-sdk`**, plus merged contributions in `Finschia/ostracon`, `informalsystems/hermes`, and `cosmos/cosmos-sdk`, backed by completed CertiK security auditing.
+- **[48 merged SDK pull requests](https://github.com/Finschia/finschia-sdk/pulls?q=is%3Apr+author%3Atkxkd0159+is%3Amerged)** across the SDK, including [bridge transfers](https://github.com/Finschia/finschia-sdk/pull/1347) and the [gRPC server refactor](https://github.com/Finschia/finschia-sdk/pull/1418). The count includes build and maintenance work.
 - **Repeatable multi-chain E2E verification:** Automated local/CI harnesses running Finschia alongside vanilla Cosmos SDK chains (`gaia` / `simd`) validating `07-tendermint` client updates, 4-way channel handshakes, bidirectional ICS-20 transfers, acknowledgements, and packet timeouts.
 
 ## Lessons Learned
 
-- **Decouple randomness seeds from mutable block data:** Any VRF seed derived from transaction hashes or timestamps lets the current proposer grind variations to bias the next election; chaining unique VRF proofs closes that vector cleanly.
+- **Separate eligibility from finality.** A proposer proof establishes who can propose. Validators still need the block, the applicable lock evidence and a voting quorum to commit it.
 - **Protocol forks pay compound tax at interoperability boundaries:** Every subtle divergence in protobuf key registration or Tendermint query grammar surfaces immediately when cryptographic light clients and external relayers verify state.
 
 ## References
 
-- [Eliminating Proposer Predictability in Tendermint BFT Consensus with VRF](/posts/vrf-based-proposer-election-in-bft-consensus/)
+- [Choosing a Tendermint Proposer with a Threshold VRF (reference design)](/posts/vrf-based-proposer-election-in-bft-consensus/)
 - [Designing a Modular L2 Rollup on a Cosmos-Based L1](/posts/designing-a-modular-l2-rollup-on-cosmos-l1/)
 - [Open Source Contributions](/contributions/#open-source)

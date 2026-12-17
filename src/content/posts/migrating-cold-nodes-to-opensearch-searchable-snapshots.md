@@ -1,7 +1,8 @@
 ---
-title: "Replacing Cold Storage Nodes with OpenSearch Searchable Snapshots"
-description: "Evaluating storage replication overhead, NVMe cache ratios (1:5, 1:10, 1:20), latency scaling, and cost reduction when migrating petabyte-scale OpenSearch cold tiers to Searchable Snapshots."
+title: "Evaluating OpenSearch Searchable Snapshots for Cold Audit Logs"
+description: "A field evaluation of dashboard latency at three NVMe cache sizes and a separate monthly cost model for 1.8 PB of cold audit logs."
 pubDatetime: 2026-10-20T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: deep-dive
 tags:
   - opensearch
@@ -12,11 +13,9 @@ featured: false
 draft: false
 ---
 
-Running a traditional Hot/Cold tiering architecture in OpenSearch hides a steep replication tax. Because OpenSearch treats network-attached HDD block volumes as local storage, operators still configure at least one OpenSearch replica (`number_of_replicas: 1`) for availability—while the underlying block-storage system itself maintains 3-way replication. The result is **6 physical copies** of cold audit logs sitting on HDD servers that are rarely queried.
+Our cold tier kept six physical copies of each shard’s data. We configured an OpenSearch primary and replica on block volumes, and the storage backend replicated each volume three ways. Under write saturation, cold nodes missed health checks and left the cluster, triggering more recovery traffic.
 
-Worse, write saturation on HDD-backed cold nodes fails catastrophically rather than gracefully: once aggregate storage throughput saturates, health checks time out and cold nodes drop out of the cluster, triggering shard-recovery storms.
-
-This deep dive evaluates replacing HDD-backed Cold nodes with **OpenSearch Searchable Snapshots** backed by S3-compatible object storage and NVMe local caches—benchmarking latency across time windows, query patterns, and cache ratios (`1:5`, `1:10`, `1:20`) on a **~1 billion records/day (30 TB)** audit-log dataset, and modeling fleet economics at **~1.8 PB** scale.
+I wanted to know how much local NVMe a searchable snapshot would need to compete with those HDD-backed nodes. At **one unit of cache per ten units of mounted data**, the three reported time-window averages were **26–45% lower** than the cold tier. A separate fleet model put monthly infrastructure cost at **45.6% of the cold-tier baseline**. The latency measurements came from a subset of the data.
 
 ## Structural comparison: 6 copies vs. 3 copies + NVMe cache
 
@@ -45,17 +44,17 @@ flowchart TD
 flowchart TD
     subgraph OS["OpenSearch Cluster"]
         HOT["Hot Nodes<br/>(NVMe SSD)"]
-        SS["Searchable Snapshot Nodes<br/>(NVMe Cache + Object Storage Mount)"]
+        SS["Searchable Snapshot Nodes<br/>(NVMe File Cache)"]
     end
 
     subgraph OBJ["Object Storage (HDD, 3-way replication)"]
         SNAP["Snapshot Repository"]
     end
 
-    subgraph CACHE["NVMe Cache Sizing (for 10 TB Mounted)"]
-        C5["1:5 ratio → 2,048 GB"]
-        C10["1:10 ratio → 1,024 GB"]
-        C20["1:20 ratio → 512 GB"]
+    subgraph CACHE["Cache sizing example for 10 TiB mounted"]
+        C5["1:5 ratio → 2,048 GiB"]
+        C10["1:10 ratio → 1,024 GiB"]
+        C20["1:20 ratio → 512 GiB"]
     end
 
     HOT -->|"Snapshot"| SNAP
@@ -76,25 +75,25 @@ Both backends ran over comparable 10-server HDD storage infrastructure, yielding
 | Physical data copies | **6 copies** (`2 × 3`) | **3 copies** (`1 × 3`) + local NVMe cache |
 | Lifecycle transition | Automated Hot → Cold via ISM | Snapshot creation + mount as searchable index |
 
-That failure-mode difference alone is operationally decisive: object storage absorbs ingestion/snapshot spikes via backpressure instead of knocking data nodes out of cluster membership.
+The object store throttled writes in this test. A different repository, queue depth or retry policy could produce a different failure mode. Even with successful throttling, the snapshot backlog can grow while intake exceeds repository throughput.
 
-## Benchmark setup
+## What we measured
 
-- **Dataset:** High-volume production audit-log copy (~1 billion records/day, **30 TB** total), restoring **~10 TB** into Searchable Snapshot nodes under three NVMe cache ratios:
-  - **`1:5`** → `2,048 GB` NVMe cache
-  - **`1:10`** → `1,024 GB` NVMe cache
-  - **`1:20`** → `512 GB` NVMe cache
-- **Methodology:** Measured end-to-end query response times in OpenSearch Dashboards across three time windows (**1 Day**, **2 Days**, **1 Week**) while incrementally adding `0 → 4` filter conditions (`No Option` full scan, `Keyword`, `Keyword + Keyword`, `KW + KW + Full Text`, `KW + KW + FT + IP Range`). Cold-cache first queries carry the initial remote-fetch penalty; subsequent queries benefit from NVMe block caching.
+We copied a 30 TB audit-log dataset from a workload producing roughly one billion records per day. We restored about 10 TB for the comparison and varied the ratio of local NVMe cache to mounted snapshot data. The diagram illustrates the ratios in binary units. The capacity model below uses decimal TB.
+
+Timing covered the end-to-end response in OpenSearch Dashboards. We varied the time window and added up to four filters. The first request can pay for remote reads that later requests serve from cache. The summaries do not separate warm and cold runs, engine time, concurrency or sample counts. Treat this as a field evaluation. A controlled rerun would need identical shards and segment layouts, randomized query order, repeated cold and warm trials, and per-query timings with cache and repository counters.
 
 ## Search latency results
 
 ### 1. Time window scaling
 
-| Time Window | Hot Tier (Baseline) | SS (`1:5`) | SS (`1:10`) | SS (`1:20`) | Cold Tier | Verdict |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **1 Day** | 1.34 s | 2.51 s | 2.57 s | 2.80 s | 3.51 s | **SS is 20–28% faster than Cold**; ~1.2 s above Hot |
-| **2 Days** | 1.43 s | 3.51 s | 2.66 s | 4.95 s | 4.84 s | **SS (`1:5`, `1:10`) beats Cold by 27–45%** |
-| **1 Week** | 1.77 s | 4.46 s | 4.97 s | **9.02 s** | 6.72 s | **SS (`1:5`, `1:10`) beats Cold by 26–34%**; `1:20` degrades sharply |
+| Time window | Hot | SS 1:5 | SS 1:10 | SS 1:20 | Cold | Latency reduction at 1:10 vs. Cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 day | 1.34 s | 2.51 s | 2.57 s | 2.80 s | 3.51 s | 26.8% |
+| 2 days | 1.43 s | 3.51 s | 2.66 s | 4.95 s | 4.84 s | 45.0% |
+| 1 week | 1.77 s | 4.46 s | 4.97 s | 9.02 s | 6.72 s | 26.0% |
+
+Each reduction is `1 − (1:10 latency / cold latency)` for that row. The two-day result also cautions against assuming a larger cache always wins. The 1:5 configuration took 3.51 s against 2.66 s at 1:10.
 
 ```mermaid
 xychart-beta
@@ -110,41 +109,39 @@ xychart-beta
 
 *(Series order left-to-right per window: Hot, SS 1:5, SS 1:10, SS 1:20, Cold.)*
 
-### 2. Query pattern breakdown (averaged across all windows)
+### 2. Query shapes and a limit on aggregation
 
-| Query Pattern | Hot Tier | SS (`1:5`) | SS (`1:10`) | SS (`1:20`) | Cold Tier | Cache Behavior |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **Keyword** | 1.84 s | 3.46 s | 3.74 s | 3.71 s | 7.06 s | **SS beats Cold by ~47%** across all ratios |
-| **Keyword + Keyword** | 1.52 s | 3.83 s | 3.23 s | **11.11 s** | 3.91 s | `1:5` and `1:10` match Cold; **`1:20` thrashes local cache** |
-| **KW + KW + Full Text** | 1.32 s | 3.65 s | 3.89 s | 3.11 s | 4.51 s | **SS beats Cold consistently** across all ratios |
-| **KW + KW + FT + IP Range** | 1.43 s | 3.03 s | 3.07 s | 4.69 s | 4.62 s | **SS (`1:5`, `1:10`) beats Cold by ~34%**, within ~1.6 s of Hot |
-| **No Option** *(Full Scan)* | 8.23 s | 16.87 s | 17.12 s | 16.86 s | 27.20 s | **SS outperforms Cold by ~37%** on unindexed scans |
+| Query shape | Hot | SS 1:5 | SS 1:10 | SS 1:20 | Cold | Latency reduction at 1:10 vs. Cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keyword | 1.84 s | 3.46 s | 3.74 s | 3.71 s | 7.06 s | 47.0% |
+| Two keywords | 1.52 s | 3.83 s | 3.23 s | 11.11 s | 3.91 s | 17.4% |
+| Two keywords and full text | 1.32 s | 3.65 s | 3.89 s | 3.11 s | 4.51 s | 13.7% |
+| Two keywords, full text and IP range | 1.43 s | 3.03 s | 3.07 s | 4.69 s | 4.62 s | 33.5% |
+| No additional filters | 8.23 s | 16.87 s | 17.12 s | 16.86 s | 27.20 s | 37.1% |
 
-### Pinpointing the `1:20` performance cliff
+**Why I keep the two summaries separate.** If the same 15 cells contributed equally to both tables, averaging by either axis would give the same result. At 1:10 the three window values average 3.40 s, while the five shape values average 6.21 s. Even excluding the unfiltered row yields 3.48 s. The difference exceeds rounding error. Without the underlying window-by-shape measurements and weights I cannot reconcile these as a single balanced experiment. The 26–45% range applies only to the first table. Neither table provides a fleet-wide average.
 
-At `1:5` and `1:10`, the NVMe cache is large enough to hold the active working set of Lucene term dictionaries, postings lists, and doc values across 1-week queries—so Searchable Snapshots actually **outperform** HDD-backed Cold nodes by **25–45%** because cache hits serve from local NVMe instead of random HDD seeks.
-
-At **`1:20`**, however, the cache falls below the multi-term working set for wider windows. On 1-week `Keyword + Keyword` queries, `1:20` hit severe cache eviction thrashing—peaking at **18.70 s**, nearly **4× slower** than Cold (`4.81 s`) on the same query.
+The strongest warning at 1:20 was the one-week, two-keyword query. It took **18.70 s** compared with **4.81 s** on cold storage, about 3.9 times as long. This is a specific observation, not a tail percentile. A working set larger than the cache could explain it. I would check repeated remote reads and evictions against query order and shard load before attributing it to cache churn.
 
 ## Fleet-scale cost modeling (~1.8 PB object storage)
 
-Modeling a 14-day retention fleet requiring **1,807 TB** of mounted snapshot capacity (replacing 348 HDD Cold nodes with 16 vCPU / 60 GB RAM / 2 TB NVMe cache nodes plus 3-way object storage):
+The model assumes 14 days of retention and 1,807 TB of mounted snapshots. It compares 348 cold nodes (8 vCPU, 64 GB RAM, 12 TB HDD) with cache nodes (16 vCPU, 60 GB RAM, 2 TB NVMe) and three-way replicated object storage.
 
-| Architecture / Tier | Node Spec | Total NVMe Cache | Node Count | Relative Monthly Cost | Savings vs. Cold |
-| --- | --- | ---: | ---: | ---: | ---: |
-| **Cold Tier (Baseline)** | 8 vCPU / 64 GB / 12 TB HDD | — | 348 | `1.000×` | Baseline |
-| **Searchable Snapshot (`1:5`)** | 16 vCPU / 60 GB / 2 TB NVMe | 361 TB | 244 | `0.620×` | **−38.0%** |
-| **Searchable Snapshot (`1:10`) ★** | 16 vCPU / 60 GB / 2 TB NVMe | 181 TB | 126 | `0.456×` | **−54.4%** |
-| **Searchable Snapshot (`1:20`)** | 16 vCPU / 60 GB / 2 TB NVMe | 90 TB | 72 | `0.380×` | **−62.0%** |
+| Tier | Target cache | Nodes | Installed NVMe | Relative monthly cost | Modeled savings vs. Cold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold | — | 348 | — | 1.000× | — |
+| 1:5 | 361.4 TB | 244 | 488 TB | 0.620× | 38.0% |
+| 1:10 | 180.7 TB | 126 | 252 TB | 0.456× | 54.4% |
+| 1:20 | 90.35 TB | 72 | 144 TB | 0.380× | 62.0% |
 
-Look closely at the marginal returns between ratios:
+Target cache is mounted data divided by the ratio. Installed NVMe is node count times 2 TB. At 1:10, 71.3 TB separates the two. The model does not break that difference down into usable cache, space reserved for other work or failover capacity. Treat the node counts as scenario inputs. Cache ratios alone cannot determine them.
 
-- **Cold → `1:10`** eliminates **54.4%** of monthly infrastructure cost (cutting compute/cache node count from 348 to 126) while **improving** query latency by 25–45% and eliminating Cold-node saturation crashes.
-- **`1:10` → `1:20`** shaves only an additional **7.6 percentage points** off total cost (because the fixed 1,807 TB object-storage layer now dominates the bill), yet introduces 4× tail-latency spikes from cache thrashing.
+Moving from 1:10 to 1:20 saves **7.6 percentage points of the cold baseline**, or **16.7% of the 1:10 estimate**. These are modeled costs. To test the estimate against billing, add any unaccounted request, transfer, cache-rebuild and spare-capacity costs in units of the original monthly bill. For example, an additional cost of $x$ baseline units changes the 1:10 ratio to $0.456+x$, assuming the baseline stays fixed.
 
-## Operational guidance & takeaways
+## Choosing a configuration
 
-1. **Choose `1:10` as the default production tier.** It captures nearly all of the structural cost win (−54.4%) while keeping the active Lucene working set inside NVMe cache and outperforming HDD Cold nodes on every tested query shape.
-2. **Reserve `1:5` for latency-sensitive workloads** where predictable tail latency over multi-week windows outweighs the extra 16.4 percentage points of infrastructure cost (matching OpenSearch's conservative default guidance).
-3. **Reserve `1:20` strictly for compliance/archive indices** that are rarely queried and tolerate multi-second cache-miss stalls in exchange for the final 7.6% cost reduction.
-4. **Automate the mount step in the control plane.** Unlike ISM's single-step Hot → Cold migration, Searchable Snapshots require orchestrating snapshot completion, verifying snapshot usability, mounting the searchable index on dedicated `search`-role nodes, and deleting source indices only after verified mount readiness.
+I would pilot 1:10 for this workload and repeat the slowest wide-window queries after a node replacement. The 1:20 case trades a smaller infrastructure bill for large observed slowdowns on some queries. The one-week measurements give no basis for predicting multi-week tail latency.
+
+[OpenSearch’s searchable snapshots guide](https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/searchable_snapshot/) recommends starting with five units of remote data per unit of cache. Check `cluster.filecache.remote_data_ratio` before testing ten or twenty and measure allocated cache, since a node need not devote its entire disk to it. OpenSearch 2.x uses the `search` role and 3.x uses `warm`. The original measurements do not identify the release or the effective ratio limit.
+
+For migration, establish a write cutoff, wait for snapshot completion, restore as a searchable index and compare its contents and routing with the source at that cutoff. If the source continued accepting writes, reconcile them before retiring it. A successful mount alone cannot establish completeness.

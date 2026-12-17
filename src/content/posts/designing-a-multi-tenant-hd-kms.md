@@ -1,7 +1,8 @@
 ---
-title: "Designing a Multi-Tenant HD-KMS with Envelope Encryption and Scoped JWTs"
-description: "Solving multi-tenant Web3 signing key sprawl with BIP-32/BIP-44 hardened derivation, HashiCorp Vault Transit envelope encryption, Control/Data Plane separation, ES256 JWKS auth, and per-address permissions."
+title: "Designing a Multi-Tenant HD-KMS with Vault Transit and Scoped JWTs"
+description: "How a Kotlin signing service derives collection keys, stores Vault ciphertexts and checks address-scoped permissions on each request."
 pubDatetime: 2024-11-10T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: system-design
 tags:
   - security
@@ -20,14 +21,14 @@ Two naive approaches fail quickly:
 - **Storing individual private keys in a relational database** turns any backup leak or SQL injection into catastrophic key compromise.
 - **Creating one cloud KMS / Vault key per collection** hits per-key quotas, billing scales linearly with tenant collections, and every signature incurs a remote network hop to the KMS.
 
-This post walks through the architecture of a production **Hierarchical Deterministic Key Management System (HD-KMS)** built in **Kotlin and Ktor**. It pairs **BIP-32/BIP-44 deterministic derivation** with **HashiCorp Vault Transit** envelope encryption and a separated **Admin Control Plane** issuing **ES256 JWTs with per-address least-privilege permissions and instant revocation**.
+I built a hierarchical deterministic key management system in Kotlin and Ktor for a multi-tenant DApp portal. We use **BIP-32/BIP-44 derivation** for collection keys, **Vault Transit** for encryption and a separate control plane for issuing ES256 tokens with per-address permissions.
 
 ## Design goals and threat model
 
 | Challenge | Why Naive Approaches Fail | HD-KMS Architectural Solution |
 | --- | --- | --- |
 | **Multi-tenant key sprawl** | Storing a separate private key per DApp or collection in DB or Vault | **BIP-32/BIP-44 HD derivation** (`RootKey → DApp (account') → Collection (addressIndex)`); only encrypted root mnemonics are stored |
-| **Plaintext secret exposure** | Plaintext DB passwords, JWT private keys, or mnemonics in configs or columns | **Vault Transit envelope encryption** for both root mnemonics and bootstrap configs; one-way CLI encryption tooling |
+| **Stored credentials** | Plaintext configuration or database columns | Vault Transit encryption of root mnemonics and bootstrap configuration |
 | **Over-privileged service tokens** | Shared API keys or coarse `admin`/`service` roles that can sign for any wallet | **Asymmetric ES256 JWTs + target-scoped `ActionPermission`** (`sign_tx:r:0xAddr1,0xAddr2`) enforcing per-address least privilege |
 | **Stateless JWT revocation** | Waiting for compromised tokens to expire naturally | **Mandatory `jti` claim + `jwt_blacklist` check** on every authenticated call with batch-revocation APIs |
 | **Operational coupling** | Mixing admin token UI, signing traffic, and metrics/health on one service/port | **Control Plane / Data Plane split** (`kms-admin` vs. `kms-core`) and **dual Netty servers** (`:8080` API, `:8081` Prometheus/L7) |
@@ -39,7 +40,7 @@ The codebase is organized as a Gradle multi-module monorepo with strict Clean/He
 ```mermaid
 flowchart LR
     subgraph Identity["Enterprise Identity & Secrets"]
-        IAM["Enterprise IAM Proxy<br/>(PingAccess)"]
+        IAM["Enterprise IAM proxy"]
         VAULT["HashiCorp Vault<br/>(Transit Encryption Engine)"]
     end
 
@@ -88,26 +89,28 @@ m / 44' / coinType' / account' / change / address_index
 - **Transaction signers (`TX`):** 1-to-1 binding (`tx_keyinfo.rootkey_id` unique FK to `rootkey.id`, keyed by `address`). Supports `LEGACY`, `EIP155` (with `chainId` replay protection), and `EIP1559` transaction digests via `Wallet.signDigest`.
 - **DApp & NFT collection signers (`COLLECTION`):** 1-to-Many-to-Many hierarchy (`rootkey → dapp_keyinfo → collection_keyinfo`). Each onboarded DApp receives a unique **hardened `account'` branch**, and each collection under that DApp receives an incremental `address_index`.
 - **Horizontal root-key balancing:** When registering a new DApp, the repository selects the `COLLECTION` root key with the lowest `account_ptr` (`ORDER BY account_ptr ASC`), distributing tenants evenly across root keys while guarding against `Int.MAX_VALUE` overflow.
-- **Defense at both domain and schema layers:** The `Bip32Path` value object rejects negative indices and enforces `change ∈ {0, 1}` at construction; MySQL mirrors those invariants with `CHECK (BETWEEN 0 AND 2147483647)` and composite `UNIQUE` constraints on `(rootkey_id, account)` and `(dapp_id, address_index)`.
+- **Domain and schema checks.** The path type rejects negative indices and restricts `change` to 0 or 1. A representative MySQL constraint is `CHECK (address_index BETWEEN 0 AND 2147483647)`. Composite unique constraints cover `(rootkey_id, account)` and `(dapp_id, address_index)`.
 
-**Key outcome:** Zero derived child private keys are ever persisted. Vault key management stays $O(1)$ regardless of collection count, tenant compromise is isolated by hardened BIP-32 derivation (`HARDENED_BIT` on `purpose`, `coinType`, and `account`), and local signing executes in sub-millisecond time once a root seed is warm.
+We persist encrypted wallet roots and derivation metadata, then derive child private keys on demand. For a fixed pool of roots, adding a collection needs a new index and metadata row without a new Transit key. The number of encrypted roots can still grow with the DApp population.
 
-## Deep dive 2: Defense-in-depth and zero plaintext at rest
+[BIP-32](https://raw.githubusercontent.com/bitcoin/bips/master/bip-0032.mediawiki) separates DApps into hardened account branches. Collections use ordinary child indices under those branches. DApps sharing a root also share the process that decrypts and caches it. The branch boundary cannot isolate tenants from a failure of that shared process.
+
+## Deep dive 2. What stays encrypted
 
 A signing service must assume that configuration repos, container images, log pipelines, or database snapshots could eventually be exposed:
 
-- **Envelope encryption everywhere:** Root mnemonics generated via `SecureRandom` are encrypted immediately through Vault Transit before writing to MySQL. Bootstrap secrets—MySQL credentials in `kms-core`, JWT signing private keys and IAM HMAC secrets in `kms-admin`—are stored as Vault ciphertexts in HOCON config files and decrypted only in memory during `AppContext.evaluate()` at startup.
+- **Vault Transit encryption.** The service sends the mnemonic to [Transit](https://developer.hashicorp.com/vault/docs/secrets/transit) and stores the returned ciphertext in MySQL. Bootstrap credentials in configuration also use Transit ciphertexts. The application decrypts them in memory at startup. This differs from [client-side envelope encryption](https://developer.hashicorp.com/vault/docs/secrets/transit/envelope-encryption), where the client encrypts the payload locally using a data key and stores the protected data key with it.
 - **One-way operational CLI:** `kms-admin` ships an encryption CLI subcommand so operators can seal config secrets safely, governed by an explicit codebase rule: *never expose a CLI decrypt subcommand* to prevent accidental secret dumping.
 - **Log and error hygiene:** `HttpClientFactory` automatically redacts `Authorization` and `X-Vault-Token` headers from HTTP logs; `ExceptionHandler` strips internal stack traces and scrubs internal package prefixes in production mode.
 - **Container hardening:** Multi-stage Docker builds strip Gradle caches and execute under a dedicated non-root user (`appuser:appgroup`).
 
-## Deep dive 3: Asymmetric auth, target-scoped permissions, and instant revocation
+## Deep dive 3. Scoped permissions and revocation timing
 
 Keeping `kms-admin` off the signing hot path while retaining strict per-address authorization and emergency kill-switches required three coordinated pieces:
 
-1. **Decoupled asymmetric verification (ES256 + RFC 7517 JWKS).** `kms-admin` signs service tokens using **ECDSA P-256 (ES256)** (with RS256 support) and exposes public keys at `/.well-known/jwks.json`. `kms-core` fetches keys over internal Kubernetes DNS with local caching (10 keys / 24 h) and rate limiting (10 req / 1 min), so `kms-admin` downtime does not block signing.
+1. **Asymmetric verification.** The admin service publishes its public keys as a JWKS. The signing service can continue verifying known keys during an admin outage while cached entries remain valid. A cold cache or a newly rotated key still requires the issuer to be reachable.
 2. **Zero-downtime enterprise IAM secret rotation.** `kms-admin` validates incoming enterprise IAM proxy headers via HMAC-SHA256 salted with a per-token `nonce` against a comma-separated list of active secrets, allowing seamless secret rotation. Netty's `maxHeaderSize` was raised to `16 KB` to accommodate large enterprise IAM headers.
-3. **Target-scoped `ActionPermission` DSL + mandatory `jti` revocation.** Rather than granting a service blanket signing authority, JWT claims encode `<action>:<right>:<target1,target2>`. On `POST /vault/keys/sign`, polymorphic `SignRequest` (`TxSignRequest` vs. `CollectionSignRequest`) enforces `ActionPermission(KmsAction.SIGN_TX, Right.READ, listOf(req.signer))`—so a token authorized for `0xAAA` is rejected if it attempts to sign for `0xBBB`. Every JWT requires a UUID `jti` claim checked against `jwt_blacklist` on every call for instant revocation.
+3. **Scoped authorization.** Service permissions bind the requested action to permitted signer addresses. The signing service also checks the token identifier against MySQL on every authenticated call. A revocation takes effect when the check can observe the committed change. It cannot cancel work that passed authorization earlier.
 
 ## Deep dive 4: Coroutine concurrency, isolation, and testability
 
@@ -118,13 +121,13 @@ Keeping `kms-admin` off the signing hot path while retaining strict per-address 
 
 ## Candid trade-offs and production evolution path
 
-Caching decrypted root mnemonics in JVM memory is an explicit **latency vs. isolation** trade-off—eliminating Vault as a synchronous per-signature latency and availability dependency while keeping zero plaintext on disk. Every shortcut in v1 carries a concrete evolution path:
+Caching decrypted root mnemonics in memory removes repeated Transit calls on a warm signing path. It also increases exposure within the shared JVM. Measuring a local signing primitive alone would omit authentication, database access and cache misses. The final column below describes possible changes.
 
 | Area | Current Implementation | Known Trade-Off / Limitation | Next Evolution Step |
 | --- | --- | --- | --- |
 | **Mnemonic Cache & Heap Hygiene** | `LRUCache` (`LinkedHashMap`) storing decrypted mnemonic `String`s in JVM heap | Not thread-safe under concurrent coroutines; immutable `String`s linger in heap until GC | Switch to **Caffeine** with short TTL + zeroable `ByteArray`s; isolate high-value treasury keys inside **HSM / TEE (Nitro Enclave)** |
 | **DB Connection Pooling** | Custom `Channel<Database>` pool with lease reaper | Good coroutine backpressure, but lacks JDBC liveness validation, prepared-statement caching, and idle eviction | Replace behind `RepositoryBase` with **HikariCP** + `newSuspendedTransaction(Dispatchers.IO)` |
 | **Concurrent Index Allocation** | `MAX(address_index)` + `account_ptr` update guarded by `UNIQUE` constraint | Concurrent bursts for the same DApp can read the same `MAX` and collide | Add pessimistic row locking (`SELECT ... FOR UPDATE`) or bounded optimistic retry |
-| **JWT Blacklist Hot Path** | Queries MySQL `jwt_blacklist` on every authenticated call | Strong revocation consistency, but adds a DB round-trip to every signature | Pair short-lived JWT `exp` claims with a **Redis-backed blacklist** or short-TTL negative cache |
+| **Revocation checks** | Query MySQL per authenticated request | A database round trip on every signature | Evaluate a bounded cache only if the resulting delay in observing revocations is acceptable |
 | **Authorization Model** | Identity-scoped `Allow`-only JWT claims | Cannot express `Explicit Deny` overrides or dynamic attribute conditions until token revocation | Evolve toward a centralized **PDP/PEP IAM** supporting `Default Deny → Allow → Explicit Deny` and ABAC |
 | **HMAC Comparison** | Standard string equality (`==`) | Short-circuits on first mismatched byte (theoretical timing side-channel) | Switch to constant-time `MessageDigest.isEqual(...)` |

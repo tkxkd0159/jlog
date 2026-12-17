@@ -4,7 +4,7 @@ description: "Multi-tenant Managed Redis DBaaS delivering Sentinel HA and Redis 
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Built Kubernetes operators, service APIs, and VM agents for Sentinel HA and Redis Cluster on cloud VMs—automating online slot-draining resharding, zero-disruption rolling resizes, encrypted topology restores, and live mTLS/KEK rotation."
+impact: "Automated shard draining, replica-first resizes and encrypted topology restores for Redis Cluster and Sentinel deployments on cloud VMs."
 startDate: "2025-01"
 endDate: "2025-12"
 domains:
@@ -15,15 +15,14 @@ stack:
   - Go
   - Redis Cluster & Sentinel
   - Kubernetes Operators
-  - Echo
-  - OpenStack VMs
-  - mTLS
-  - S3 Object Storage
-  - Prometheus
+  - OpenStack
+  - Object Storage
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
   - "Automated online Redis Cluster horizontal scaling via zero-weight slot draining and AZ-aware placement"
   - "Replica-first rolling OS upgrades and vertical memory resizing gated on physical VM readiness"
-  - "End-to-end mTLS across all component paths with zero-downtime certificate and envelope-KEK rotation"
+  - "Certificate rotation through overlapping trust windows and versioned key rewrapping"
 tags:
   - redis
   - kubernetes
@@ -37,7 +36,7 @@ draft: false
 
 ## Overview & TL;DR
 
-Built and operated Go Kubernetes operators, Echo control-plane APIs, and Linux/systemd VM agents delivering **Sentinel-based HA Redis** and **Redis Cluster** on cloud VMs. The platform automates self-service provisioning, replication-aware failover, online Cluster resharding, rolling OS upgrades and vertical resizing, encrypted backup/topology restoration, and zero-downtime mTLS and credential-wrapping key rotation.
+I built Go operators, service APIs and host agents for Sentinel-based Redis and Redis Cluster. The platform coordinates online resharding, replica promotion, OS upgrades, instance resizing, backup restoration and key rotation.
 
 ## Problem Statement & Constraints
 
@@ -64,26 +63,32 @@ flowchart LR
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
-| Cluster scale-in safety | Assign departing masters zero weight, drain all hash slots, verify 0 owned slots before deletion | Immediate node removal with reactive failover | Longer scale-in completion window, guaranteeing zero slot-coverage gaps |
-| Vertical resize sequence | Replace replicas first → promote converged replica → replace old primary → raise `maxmemory` last | Apply target `maxmemory` upfront in config | Multi-phase reconciliation, eliminating physical RAM overcommit on pre-resize VMs |
-| Backup source & verification | Replica-sourced encrypted RDB snapshots + isolated Cluster topology/key/TTL recovery drills | Primary snapshots or unverified file uploads | Extra isolated drill automation, keeping backup I/O off primaries and proving end-to-end RTO |
+| Cluster scale-in | Give the departing primary zero target weight in the rebalancer, drain it and verify slot ownership | Remove it immediately | Clients may see redirects and transient errors during migration |
+| Memory expansion | Resize replicas, promote a caught-up replica, resize the old primary, then raise `maxmemory` | Raise the limit on the original VMs | More stages and a failover interval |
+| Backup verification | Restore encrypted replica snapshots into an isolated cluster and check topology, keys and expirations | Check file uploads alone | A drill needs its own capacity and timing budget |
 | Service readiness contract | Track operation completion down to database-boundary readiness (VM → agent → replication → DNS → slot balance) | Marking operations done on HTTP acceptance or VM boot | Richer asynchronous operation state machine, cutting stalled-stage diagnosis time |
 
 ## Implementation Highlights
 
 - **Replication-aware failover & maintenance:** Coordinates replica catch-up verification, controlled primary promotion, old-primary demotion, and Sentinel/Cluster quorum convergence across planned hypervisor maintenance and unplanned node replacements.
-- **Zero-downtime mTLS and KEK rotation:** Secures every control-plane, VM-agent, storage, and Redis path with mTLS and workload identity authorization, using overlapping trust windows and versioned envelope-encryption key rewrapping so rotations cause zero handshake drops.
+- **Certificate and key rotation.** Overlap trust windows and rewrap data keys under versioned wrapping keys. Check both new connections and established clients as the old trust material expires.
 - **Automated delivery & verification:** Validated through Go/Testify unit suites, Ginkgo/Gomega end-to-end cluster tests, static analysis, and automated security scanning.
+
+### Checks before removing capacity
+
+- A zero target weight only tells the rebalancer where to move slots. Before deletion, check that primaries agree on all 16,384 assignments, no slots are migrating or importing, and the departing node owns none. [Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) clients can encounter `ASK`, `MOVED` and `TRYAGAIN` during a move.
+- For a downsize, verify the live dataset, fragmentation, replication buffers and persistence overhead fit on the smaller instance. Set a safe limit before moving the workload and defer the change if that requires unintended eviction.
+- For a restore, compare per-shard capture positions with the slot map and account for migrations during capture. [Redis stores absolute expiry times](https://redis.io/docs/latest/commands/expire/). A key expiring at 12:05 should be absent when restoration finishes at 12:10. Measure elapsed time through client readiness against the recovery objective.
 
 ## Results & Verification
 
-- **Online lifecycle safety:** Sustained client traffic across online shard additions/removals, OS image upgrades, vertical instance resizes, and live certificate/KEK rotations without manual CR edits.
+- **Lifecycle operations.** Clients continued sending traffic during shard changes, upgrades, resizes and rotations without manual CR edits. This observation does not quantify request failures, retries or the longest promotion pause.
 - **Diagnosable self-service operations:** Tenants provision and scale clusters via typed APIs with quota/lifetime workflows while operators pinpoint exact blocking stages (VM, network, replication, DNS, or slot rebalance) from operation traces.
 
 ## Lessons Learned
 
 - **Capacity added and redistribution completed are two different milestones:** Surfacing rebalance progress separately from VM readiness prevents tenants from assuming hot shards are relieved the instant new nodes boot.
-- **Never couple asynchronous replication history to impossible RPO promises:** Framing zero-incident operational durability alongside honest asynchronous-replication boundaries keeps tenant SLAs technically sound.
+- **Separate recovery time from data loss.** Track replica lag at capture independently of the time it takes to rebuild topology and restore traffic.
 
 ## References
 

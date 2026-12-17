@@ -2,6 +2,7 @@
 title: "Designing Safe Agent-Based AIOps for Distributed OpenSearch Fleets"
 description: "Separating probabilistic LLM diagnosis from deterministic production execution with tiered HCAD anomaly detection, multi-window SLO burn-rate alerts, MCP query governors, and revision-bound policy gates."
 pubDatetime: 2026-12-12T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: system-design
 tags:
   - aiops
@@ -19,7 +20,7 @@ LLM-based investigation agents can compress that triage time, but connecting an 
 
 ## End-to-end architecture
 
-The architecture spans three decoupled stages so detection, correlation, and remediation fail independently:
+The design separates detection, correlation and remediation. Paging has a direct path from the rules engine. All three stages can still be affected by a shared telemetry failure.
 
 ```mermaid
 flowchart TB
@@ -59,7 +60,11 @@ flowchart TB
     C1 & C2 & CN --> Metrics
     C1 & C2 & CN --> AIOpsOS
     Metrics --> Alerts --> Intake
-    AIOpsOS --> AD --> AIOpsOS --> OSAlert --> Intake
+    Alerts -->|"Fast or sustained burn"| Page["PagerDuty"]
+    Alerts -->|"Slow burn"| Ticket["Jira ticket"]
+    AIOpsOS --> AD --> AIOpsOS --> OSAlert
+    OSAlert -->|"Tier 1"| Intake
+    OSAlert -->|"Anomaly notification"| Channel["On-call channel or digest"]
     Intake --> SignalTopic --> Corr
     Corr -->|incident + outbox| State
     State -->|outbox publisher| IncidentTopic --> Orch
@@ -86,7 +91,7 @@ flowchart TB
 
 ### 1. Keep detection and paging independent of the LLM
 
-Rules and SLO burn-rate alerts decide paging urgency directly; statistical anomaly detectors open early investigations. Neither path depends on LLM inference availability. If the model backend stalls or returns garbage, on-call paging continues unaffected and inference budget is spent only on correlated incidents that genuinely require diagnosis.
+Rules and SLO burn-rate alerts decide paging urgency. Tier 1 anomalies notify the on-call channel and enter investigation. They do not themselves trigger the SLO page. An inference outage can delay diagnosis. A workflow-store outage can block correlation, approvals and execution. The direct paging path needs neither service, but it still depends on fresh metrics, rule evaluation and notification delivery.
 
 ### 2. Investigate correlated incidents, not raw alerts
 
@@ -109,14 +114,14 @@ The agent cannot execute shell commands, call Kubernetes APIs, or approve its ow
 A buggy diagnostic loop or mistaken remediation can do more damage than the original incident:
 
 - **Dedicated AIOps OpenSearch domain:** Investigation logs, slow logs, and anomaly-detection results live outside the production clusters being diagnosed.
-- **Read governor:** Observability MCP enforces hard bounds on query time range, index scope, result size, and concurrency so investigation never pushes a degraded cluster over the edge.
+- **Read governor.** Observability MCP bounds query time ranges, index scope, result size and concurrency to limit diagnostic load.
 - **Mutation blast-radius controls:** Execution enforces per-cluster serialization, fleet-wide concurrency budgets, and cooldown timers so a single systemic misdiagnosis cannot trigger simultaneous restarts across the fleet.
 
 ## Dual-path detection design
 
 ### Tiered OpenSearch High-Cardinality Anomaly Detection (HCAD)
 
-To catch early behavioral shifts before hard SLO thresholds break, the platform runs unsupervised Random Cut Forest (RCF) models via OpenSearch HCAD. Because HCAD maintains a separate RCF model per entity, memory scales with entity cardinality—so we partition detectors into two tiers rather than running 1-minute scoring everywhere:
+We use Random Cut Forest (RCF) models via OpenSearch HCAD to detect changes before an SLO breach. Two knobs matter. The entity key determines which streams get separate models. The interval determines how often the detector queries and scores them. Moving from clusters to services changes cardinality, while moving from one minute to ten reduces query frequency at the cost of later detection.
 
 | Detector | Scope & Source | Entity Key | Features per Bucket | Interval / Delay |
 | --- | --- | --- | --- | --- |
@@ -155,7 +160,7 @@ OpenSearch Alerting filters fresh results by **anomaly grade** (how unusual the 
 
 | Tier | Trigger Condition | Routing |
 | --- | --- | --- |
-| Tier 1 logs & infra | `anomaly_grade >= 0.7` AND `confidence >= 0.7` | High-priority on-call channel + AIOps intake |
+| Tier 1 logs & infra | `anomaly_grade >= 0.7` AND `confidence >= 0.7` | On-call channel notification and AIOps intake |
 | Tier 2 logs | `anomaly_grade >= 0.8` AND `confidence >= 0.7` | Standard monitoring channel / digest |
 
 Three operational caveats matter in production:
@@ -172,21 +177,25 @@ $$
 \text{Burn rate}(w) = \frac{\text{Bad events in } w \,/\, \text{Eligible events in } w}{1 - S}
 $$
 
-To trigger when a long window $W_{\text{long}}$ implies spending a target fraction $f$ of the period's error budget:
+The [multi-window burn-rate method](https://sre.google/workbook/alerting-on-slos/) translates a target budget fraction $f$ into a threshold using the long window’s duration. For request-based SLIs this conversion assumes roughly uniform traffic.
 
 $$
 \text{Threshold} = f \times \frac{P}{W_{\text{long}}}
 $$
 
-Evaluating the same threshold across both a **long window** (accumulated impact) and a **short window** (~$W_{\text{long}}/12$, confirming the burn is still active) eliminates noisy one-off spikes while keeping detection fast:
+Within each rule, require the long window **and** the short window to cross the same threshold. The short window checks whether the problem is still active. Either paging rule can trigger independently.
 
-| Response | Burn-Rate Threshold | Long Window | Short Window | Implied Budget Spend |
+| Response | Burn-rate threshold | Long window | Short window | Budget at threshold with uniform traffic |
 | --- | ---: | ---: | ---: | ---: |
 | **Fast page** (PagerDuty) | 14.4× | 1 h | 5 min | 2% |
 | **Sustained page** (PagerDuty) | 6× | 6 h | 30 min | 5% |
 | **Slow-burn ticket** (Jira) | 1× | 3 days | 6 h | 10% |
 
-For a 99.9% SLO over 30 days, the fast-page threshold of $14.4 = 0.02 \times 720 / 1$ corresponds to a $1.44\%$ failure rate sustained across both the 1-hour and 5-minute windows.
+For a 99.9% SLO, a 14.4× burn means a 1.44% error rate. The fast-page rule checks this over both an hour and five minutes.
+
+The exact fraction of a full period’s request budget consumed in a window is its burn rate times its share of eligible requests. If that hour carries 1% of the month’s requests, a 14.4× burn consumes **14.4%** of the budget. The table’s 2% assumes the hour carries 1/720 of the requests. During an open month the final request count is still unknown.
+
+With no eligible requests, the rate is undefined. Treat missing telemetry separately from idle traffic. At very low volume, one failure can cross both thresholds. Evaluate an event-count floor or synthetic availability check against the service’s tolerance for missed failures.
 
 ## Durable execution and verified recovery
 
@@ -195,9 +204,18 @@ Kafka's at-least-once delivery does not make external production mutations idemp
 1. **Transactional workflow authority with state reconciliation.** Incident state, plan approvals, step checkpoints, and cluster leases live in a transactional workflow store (with asynchronous projections into AIOps OpenSearch for searchability). Every mutation reuses a stable operation identity; after an API timeout, the **Runbook Executor** reconciles live provider state before deciding whether retrying is safe.
 2. **Close only after verified stabilization.** HTTP `200 OK` from an effector or a green cluster-health response is not recovery. The **Verification** step polls fresh latency, error-rate, and resource-convergence telemetry through Observability MCP across a stabilization window before closing the incident. If verification fails, the orchestrator executes a reviewed compensation action or escalates—recognizing that naive rollback (such as scaling back in mid-shard relocation) can be more dangerous than holding added capacity.
 
+### Example runbook for an uncertain scale-out
+
+Consider an illustrative approval to change a cluster from six data nodes to seven. These values explain the checks, without prescribing fleet-wide defaults.
+
+1. Bind the plan to the resource UID, observed version, current count, exact target and expiry. If another update changes the resource before execution, stop and obtain a new decision.
+2. At the mutation gateway, reject stale lease epochs and apply a conditional update against the expected resource version. Store the operation ID with the desired count in the same write. The target is **seven**, even on a retry. An unguarded increment could reach eight.
+3. If the response is lost, read the resource. A matching operation ID and target move the executor to verification. A different owner or version requires reconciliation. Retry only if the original preconditions still hold and the conditional write prevents a late first attempt from applying twice.
+4. For this example, require five consecutive one-minute windows below the runbook’s latency and error limits, with the newest sample no more than two minutes old, seven ready nodes and shard relocation complete. Missing data pauses verification. If the verification deadline expires, escalate before considering scale-in.
+
 ## Staged rollout discipline
 
-Automation authority expands per runbook rather than globally:
+These are graduation criteria for individual runbooks. A policy supporting autonomous actions does not establish which actions have reached that stage.
 
 1. **Recommendation-only mode:** Collect evidence, propose typed runbooks, and compare proposals against human on-call decisions.
 2. **Human-approved execution:** Execute reviewed runbooks through Ops MCP only after explicit revision-bound approval.

@@ -42,6 +42,8 @@
       url: https://github.com/Finschia/finschia-sdk/pull/1347
     - label: "gRPC & Server Refactor (#1418)"
       url: https://github.com/Finschia/finschia-sdk/pull/1418
+    - label: "Rollup CC (#1088)"
+      url: https://github.com/Finschia/finschia-sdk/pull/1088
     - label: "Rollup SCC (#1100)"
       url: https://github.com/Finschia/finschia-sdk/pull/1100
   tags: [distributed-systems, blockchain, go, grpc]
@@ -50,7 +52,7 @@
 
 - id: ostracon-consensus-ibc
   category: open-source
-  title: "VRF-based BFT consensus, IBC relayer compatibility, and event-query parsing"
+  title: "IBC public-key compatibility and escaped event queries in Ostracon"
   url: https://github.com/Finschia/ostracon/pulls?q=is%3Apr+author%3Atkxkd0159+is%3Amerged
   venue: Finschia/ostracon
   date: 2024-06-19
@@ -104,11 +106,11 @@
   category: publication
   title: "Method of Reducing Smart Contract Fee of DApp"
   url: https://patents.google.com/patent/US11893579B2/en
-  venue: "Patent · KR 10-2021-0141288 · US 17/668,748 (IP-2022-0002-US, Granted US 11,893,579 B2)"
+  venue: "US patent 11,893,579 B2 · Application 17/668,748 · KR patent 10-2610011"
   date: 2024-02-06
-  description: "Event-driven computation offloading method that decouples heavy smart-contract execution from user requests via a cross-validated off-chain compute server, reducing DApp user transaction fees to a constant minimal event-emission gas cost."
+  description: "Co-invented a computation offloading method for DApps. The user pays for a request event and the compute server pays for the resulting on-chain state change."
   links:
-    - label: "KR Patent (10-2021-0141288)"
+    - label: "KR grant (application 10-2021-0141288)"
       url: https://patents.google.com/patent/KR102610011B1/en
     - label: "Related Paper"
       url: https://doi.org/10.1016/j.jii.2022.100411

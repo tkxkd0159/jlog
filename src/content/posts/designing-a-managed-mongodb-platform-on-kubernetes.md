@@ -1,7 +1,8 @@
 ---
 title: "Designing a Managed MongoDB Platform on Kubernetes and Cloud VMs"
-description: "End-to-end architecture of a multi-tenant Managed MongoDB service: declarative Kubernetes operators with Server-Side Apply, failure-domain-aware rolling upgrades, zero-downtime mTLS and KEK rotation, and sharded-cluster PITR integration."
+description: "How a Kubernetes control plane manages MongoDB on cloud VMs, from quorum-aware upgrades and certificate rotation to sharded recovery."
 pubDatetime: 2026-11-20T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: system-design
 tags:
   - mongodb
@@ -14,7 +15,7 @@ featured: true
 draft: false
 ---
 
-Operating a single MongoDB replica set by hand is straightforward; operating a multi-tenant Managed MongoDB service—supporting both **replica sets** and **sharded clusters** on cloud VMs across availability zones with zero-downtime upgrades, automated certificate/key rotation, and point-in-time recovery—requires turning every database invariant into a reconciled control-plane state machine.
+The hard part of upgrading a replica set is deciding when it is safe to take the next member offline. A replacement VM can be healthy while its database is behind, and a majority of healthy members can still be waiting for a primary election.
 
 I designed and built this Managed MongoDB platform end-to-end: from the tenant-facing REST API and Kubernetes Custom Resource Definitions (CRDs), through the Go reconciliation controllers and VM-local agents, down to rolling-upgrade orchestration, security lifecycles, and continuous recovery integration. This post covers the complete platform architecture; the companion post [Designing Sharded-Cluster Point-in-Time Recovery for Managed MongoDB](/posts/designing-sharded-cluster-pitr-for-managed-mongodb/) dives deep into continuous oplog archiving and cross-shard restore mechanics.
 
@@ -22,7 +23,7 @@ I designed and built this Managed MongoDB platform end-to-end: from the tenant-f
 
 | Requirement | Failure Mode If Ignored | Architectural Control |
 | --- | --- | --- |
-| **Zero-downtime lifecycle changes** | Upgrading or resizing members in arbitrary order breaks write majority or stalls primaries | Ordered secondary-first updates, explicit primary step-down, majority-health gates, and FCV updates strictly after binary convergence |
+| **Rolling maintenance** | Losing voting members can prevent elections and majority writes | Upgrade secondaries first, gate on health and allow for a primary election before touching the old primary |
 | **Failure-domain resilience** | Rolling replacements temporarily stack voting members in one AZ or on one hypervisor | Departure-aware AZ/anti-affinity placement combined with zone-aware voting configuration and nonvoting analytics roles |
 | **Declarative multi-controller safety** | Concurrent API updates and status reconcilers clobber each other's fields | Kubernetes **Server-Side Apply (SSA)** with explicit field-manager ownership boundaries |
 | **End-to-end transport & key hygiene** | Plaintext internal paths or certificate/KEK rotations causing fleet handshakes to fail | Full **mTLS + x509** identity across all component paths, overlapping cert/KEK versions, and automated reload |
@@ -79,20 +80,22 @@ A VM existing in OpenStack does not mean a MongoDB member is ready to serve traf
 - **Infrastructure layer owns host readiness:** OpenStack VM creation, preallocated network port claiming, block volume attachment, DNS registration, departure-aware AZ placement, and VM agent bootstrap over mTLS.
 - **MongoDB operator owns database invariants:** `replSetInitiate` / `replSetReconfig`, voting/priority assignment, shard registration (`addShard`), `mongos` wiring, Feature Compatibility Version (FCV) gating, database/user/role reconciliation, and operation-level completion tracking.
 
-Because all Kubernetes mutations use **Server-Side Apply (SSA)**, tenant spec edits, status updates, and security-rotation patches maintain explicit field ownership without conflicting writes.
+[Server-Side Apply](https://kubernetes.io/docs/reference/using-api/server-side-apply/) records field ownership. The API owns tenant intent and reconcilers own their respective status fields. If two managers request different values for the same field, the conflict needs resolution before the operation can proceed.
 
 ## Declarative topology, member roles, and access control
 
 Tenants manage replica sets, sharded clusters, scaling, and access entirely through declarative resources rather than operator-edited VM configs:
 
-- **Role-specific members:** Supports standard voting data members alongside **nonvoting analytics members** (`votes: 0`, `priority: 0`, hidden/tagged) so analytical queries stay isolated from OLTP primaries without distorting election quorums.
+- **Analytics routing.** Nonvoting members use `votes: 0` and `priority: 0`. For read-preference routing, use visible tagged secondaries. A [hidden member](https://www.mongodb.com/docs/manual/core/replica-set-hidden-member/) must have priority zero and cannot serve queries through `mongos`. Direct shard reads can return inconsistent data, so hiding a member is unsuitable for routing sharded analytics.
 - **Zone-aware voting and placement:** Enforces odd voting quorums balanced across availability zones. During rolling VM replacements, the infrastructure scheduler excludes the departing VM from placement counts while the MongoDB operator holds quorum invariants until the replacement catches up.
 - **Authoritative database, user, and role reconciliation:** Custom resources reconcile MongoDB databases, custom roles, and tenant credentials directly via the MongoDB Go driver. Because the declared database set is authoritative, removal operations are explicitly guarded as destructive.
 - **Topology-change coupling to PITR:** Adding or removing shards or triggering resharding alters cluster routing across boundaries that oplog replay cannot safely span; the operator coordinates with the recovery catalog to trigger a fresh PITR base-backup rebaseline whenever a topology epoch changes.
 
-## Zero-downtime rolling upgrades and maintenance orchestration
+## Rolling upgrades and the election interval
 
-Upgrading a live sharded cluster (or resizing/replacing underlying VMs) must preserve write availability (`w: "majority"`) and prevent overlapping maintenance from destabilizing a replica set.
+We preserve a voting majority and check replication lag at each step. [MongoDB documents a period during primary step-down when writes fail](https://www.mongodb.com/docs/manual/reference/command/replSetStepDown/). Retryable operations may hide a brief interruption. A transaction interrupted by the election can require a whole-transaction retry. A maintenance test should record the longest gap between successful writes, failed operations and the client retry budget.
+
+The diagram shows the member-level loop. For example, the [MongoDB 7.0 to 8.0 sharded upgrade](https://www.mongodb.com/docs/manual/release-notes/8.0-upgrade-sharded-cluster/) rolls the config server replica set first, then the shards and finally the routers. Apply the replica-set loop to each set, and verify the exact upgrade path for the versions in use.
 
 ```mermaid
 sequenceDiagram
@@ -108,15 +111,15 @@ sequenceDiagram
         Op->>Bal: Suspend balancer & wait for active migrations to drain
     end
     loop For each Secondary (one at a time)
-        Op->>Sec: Temporarily hide member from client routing
+        Op->>Sec: Remove from normal read selection and check active reads
         Op->>Sec: Upgrade binary / replace VM & verify parameters
         Op->>Sec: Wait for replication catch-up & majority health
         Op->>Sec: Restore member visibility
     end
     Op->>Pri: Verify all secondaries healthy & caught up
     Op->>Pri: Issue replSetStepDown (graceful primary handover)
-    Note over Sec,Pri: Healthy upgraded secondary elected new Primary
-    Op->>Pri: Hide former primary, upgrade/replace, verify catch-up & restore
+    Note over Sec,Pri: Wait for a writable primary, pause if election fails
+    Op->>Pri: Upgrade former primary after handover and verify catch-up
     Op->>New: Verify binary convergence across ALL shards + CSRS + mongos
     Op->>New: Advance Feature Compatibility Version (FCV)
     opt Sharded Cluster Upgrade
@@ -126,26 +129,24 @@ sequenceDiagram
 
 Key operational invariants enforced by the state machine:
 
-1. **Mutual exclusion with backups and replacements:** Maintenance checks that no conflicting backup, resize, or host replacement is active on the target replica set before starting a rolling change.
-2. **Temporary hiding before restart:** Marking a target member hidden drains read traffic cleanly before restarting or replacing its VM, avoiding abrupt connection resets for secondary-read workloads.
-3. **Majority-health gates between every step:** The operator never proceeds to the next member until the cluster reports healthy majority voting state and bounded replication lag.
-4. **Deferred FCV convergence:** In a sharded cluster, upgrading binaries on one shard while another shard or the CSRS is still on the prior version requires keeping `featureCompatibilityVersion` pinned to the older release. The operator advances FCV only after every `mongod`, CSRS member, and `mongos` converges on the target binary—keeping rollback viable until the final gate.
+1. **Serialize maintenance.** Hold the maintenance lock while changing membership. A read of the current operation status alone cannot exclude two overlapping starts.
+2. **Separate discovery from draining.** Hiding a secondary changes what clients discover. Existing reads may still be active. A safe rollout checks active work and replication health, retains the original priority and visibility, and restores both after catch-up.
+3. **Stop if no eligible successor exists.** A majority containing only unelectable secondaries cannot complete a handover. Check for an eligible caught-up secondary before step-down and confirm the new primary before continuing.
+4. **Defer FCV.** Advance the feature compatibility version only after all relevant binaries converge. Downgrade support depends on the release pair, edition and features already used.
 
 ## End-to-end security: mTLS, x509, and versioned envelope encryption
 
-Security is enforced independently across three layers—transport, stored credentials, and backup artifacts—so rotating any single layer never disrupts serving or historical recovery:
+We rotate transport credentials, stored credentials and backup wrapping keys separately. Each path has a different overlap requirement.
 
-| Security Layer | Mechanism | Zero-Downtime Rotation Strategy |
+| Security layer | Mechanism | Rotation strategy |
 | --- | --- | --- |
 | **Service-to-service & DB transport** | **mTLS** across all component paths + **x509** internal MongoDB member identity | Automated certificate renewal with overlapping trust anchors and live TLS reload (`rotateCertificates` / controlled rollout) |
 | **Stored DB & agent credentials** | **Envelope encryption** (DEKs wrapped by Secret Manager KEKs) | Versioned KEKs allow background DEK rewrapping without invalidating active credentials |
-| **Backup & PITR objects** | Client-side encrypted base dumps and oplog chunks in object storage | Each artifact stores its wrapping key version metadata, ensuring historical backups remain decryptable across KEK rotations |
+| **Backup and PITR objects** | Client-side encrypted base backups and log chunks | Record the wrapping key version and keep it usable by the restore service for the retention window, or rewrap and verify every dependent key before retirement |
 
 ### Eliminating 10-second TLS bootstrap latency with server-side OCSP stapling
 
-In private Kubernetes environments where pods lacked outbound internet egress, MongoDB Go driver clients experienced **~10 s initial connection latency** (compared to **~700 ms** locally) against 3-`mongos` sharded clusters. The driver's default active OCSP revocation check hit two sequential 5-second timeout contexts across initial ping and SDAM monitoring connections.
-
-Rather than weakening security by disabling OCSP checks or punching outbound egress holes per tenant, we integrated **server-side OCSP stapling** directly into the Managed MongoDB platform lifecycle—fetching and caching signed OCSP responses server-side and stapling them during the TLS handshake. Initial connection latency dropped from **~10 s to sub-second** with zero client-side configuration changes. See [Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) for the full SDAM and OCSP soft-fail investigation.
+Against a staging cluster with three routers, our initial Go client connection and ping took about 10 seconds from a private pod and 700 ms locally. Monitoring and the first application checkout each waited on an unreachable responder. After the servers started stapling signed responses, the staging pod averaged under one second without changing tenant configuration. The [OCSP investigation](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) explains the two waits.
 
 ## Continuous recovery integration and verification
 
@@ -167,5 +168,5 @@ Because database lifecycle bugs are expensive in production, every operator chan
 ## Lessons learned
 
 - **Ready VM $\neq$ Ready database.** Modeling infrastructure readiness and MongoDB replication/quorum readiness as distinct status conditions prevented operators from promoting uninitialized members or misdiagnosing storage/agent faults as MongoDB crashes.
-- **Operational serialization matters more than parallelism.** Early concurrency optimizations only help when a replica set is healthy; strict per-cluster maintenance locks preventing upgrades from colliding with backups or host replacements eliminated an entire class of subtle split-brain and stuck-reconfig incidents.
-- **Keep old KEK versions discoverable by artifact metadata.** Coupling backup decryption to the "current" wrapping key silently breaks historical PITR the first time security rotates a KEK.
+- **Serialize maintenance per cluster.** The operator needs one consistent view of the operation that owns the next topology change.
+- **Verify old keys with an actual restore.** An artifact’s key version identifies what to request. The restore service must still be able to use that version.

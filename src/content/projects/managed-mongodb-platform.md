@@ -1,10 +1,10 @@
 ---
 title: "Managed MongoDB Platform"
-description: "End-to-end architecture of a multi-tenant Managed MongoDB DBaaS on Kubernetes and cloud VMs with zero-downtime rolling upgrades, sharded-cluster PITR, mTLS/KEK rotation, and OCSP stapling."
+description: "Managed MongoDB on cloud VMs with Kubernetes operators, quorum-aware upgrades, versioned key rotation and sharded point-in-time recovery."
 type: professional
 org: "LINE Plus"
 role: "Lead Software Engineer"
-impact: "Architected and built a managed MongoDB platform end-to-end with zero-downtime rolling upgrades, sharded-cluster PITR, automated mTLS/KEK rotation, and server-side OCSP stapling cutting K8s TLS bootstrap latency from ~10 s to sub-second."
+impact: "Cut cold client bootstrap from about 10 seconds to under one second in private Kubernetes staging pods with OCSP stapling. Built quorum-aware upgrades and sharded recovery."
 startDate: "2025-05"
 endDate: "2026-12"
 domains:
@@ -13,17 +13,16 @@ domains:
   - Storage & Reliability
 stack:
   - Go
-  - Kubernetes Operators
-  - MongoDB Go Driver v2
-  - Server-Side Apply
-  - OpenStack VMs
-  - mTLS / x509
+  - Kubernetes Operators (Server-Side Apply)
+  - MongoDB
+  - OpenStack
   - Object Storage
-  - Prometheus
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
   - "Unified declarative lifecycle for replica sets, sharded clusters, analytics members, and access control"
   - "Cross-shard PITR with majority-committed oplog archiving, fenced writer epochs, and out-of-place restore"
-  - "Reduced Kubernetes client TLS bootstrap latency from ~10 s to sub-second via server-side OCSP stapling"
+  - "Reduced staging pod bootstrap time from about 10 seconds to under one second with server-side OCSP stapling"
 tags:
   - mongodb
   - kubernetes
@@ -37,7 +36,7 @@ draft: false
 
 ## Overview & TL;DR
 
-A multi-tenant **Managed MongoDB DBaaS** running replica sets and sharded clusters on cloud VMs, orchestrated end-to-end by Go Kubernetes operators and VM-local systemd agents. Designed from scratch to automate topology provisioning, zero-downtime rolling upgrades, end-to-end mTLS/x509 and versioned KEK rotation, and sharded-cluster Point-in-Time Recovery (PITR).
+I built a multi-tenant MongoDB service for replica sets and sharded clusters on cloud VMs. Kubernetes operators coordinate maintenance with VM agents. They gate member changes on replication health, retain recovery history and rotate transport and wrapping keys.
 
 ## Problem Statement & Constraints
 
@@ -67,20 +66,20 @@ flowchart LR
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
 | IaaS vs. DB boundary | Delegate VM/volume/DNS to shared infra control plane | Embed OpenStack APIs inside MongoDB operator | Cross-CR status coordination, gaining clean reuse and clear host vs. DB readiness |
-| Upgrade convergence | Secondary-first hidden rollout + primary step-down + deferred FCV | Parallel upgrades or immediate FCV bump | Longer total upgrade duration in exchange for zero write-majority loss and safe rollback until convergence |
-| Sharded PITR capture | Majority-committed `lastCommittedOpTime` archiving + monotonic `writer_epoch` fencing | Primary tailing without commit boundary | Slight archive freshness lag for strict elimination of rolled-back writes and split-brain corruption |
-| TLS revocation in private K8s | Server-side OCSP stapling across managed fleet | Disabling client OCSP checks or opening egress | Server-side stapling lifecycle management, eliminating 10 s client stalls with zero security regression |
+| Rolling upgrade | Secondaries first, then primary handover and deferred FCV | Parallel upgrades | A voting majority can survive while writes pause during an election. Clients need an appropriate retry budget. |
+| Sharded recovery | Majority-committed logs, history checks and fenced catalog writes | Archive an unchecked primary tail | The shared coverage window still requires routing and transaction validation |
+| TLS revocation | Server-side OCSP stapling | Per-tenant egress exceptions | Servers need to refresh signed responses before expiry |
 
 ## Implementation Highlights
 
 - **Declarative topology & access:** Supports voting members balanced across AZs, nonvoting analytics members, and authoritative database/user/role reconciliation guarded by Server-Side Apply field managers.
 - **Four-layer PITR safety:** Combines secondary-preferred lease election (`15s` TTL / `5s` renewal), catalog `writer_epoch` fencing, conditional object creation in object storage, and contiguous chain validation across every shard and the CSRS, with out-of-place isolated cluster recovery.
-- **Versioned envelope encryption:** Backup artifacts retain their KEK version metadata so rotating wrapping keys never breaks historical PITR restores.
+- **Backup key rotation.** Record the KEK version and retain access to the old key, or verify rewrapping of every dependent artifact before retiring it.
 
 ## Results & Verification
 
-- **Eliminated ~10 s TLS bootstrap stalls:** Server-side OCSP stapling cut initial Kubernetes pod connection latency from **~10 s to sub-second** across 3-`mongos` sharded clusters while keeping strict certificate revocation checks active.
-- **Multi-layer test coverage:** Verified across Go/Testify unit suites, `envtest` CRD/SSA reconciliation tests, Testcontainers MongoDB driver v2 integration tests, and Ginkgo/Gomega end-to-end suites covering upgrades, rotations, and recovery flows.
+- **Staging result.** After the platform adopted OCSP stapling, fresh Go clients in private Kubernetes pods averaged under one second for connect and initial ping against three routers, down from roughly ten seconds.
+- **Verification scope.** Our integration and end-to-end suites exercise upgrades, rotations and recovery. A stronger recovery drill sets a target on either side of a cross-shard transfer and checks that the restored balances include both effects or neither. A successful backup alone cannot establish that result.
 
 ## Lessons Learned
 

@@ -4,7 +4,7 @@ description: "End-to-end architecture and development of an event-driven multi-t
 type: professional
 org: "LINE Plus"
 role: "Lead Software Engineer"
-impact: "Architected and built an event-driven multi-tenant RAG platform end-to-end with ACID cross-document snapshot consistency over OpenSearch and cost-aware Redis Cluster rate limiting."
+impact: "Published each source sync in one PostgreSQL transaction and checked OpenSearch hits against the request’s pinned revision for that source."
 startDate: "2026-09"
 endDate: null
 domains:
@@ -20,10 +20,12 @@ stack:
   - Apache Pulsar
   - PostgreSQL
   - OpenSearch
-  - S3
+  - Object Storage
   - Redis
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
-  - "Zero torn reads across multi-document syncs via PostgreSQL [valid_from, valid_to) publication revisions"
+  - "One visibility revision per source sync, including updates and deletions across documents"
   - "Independent per-stage autoscaling (KEDA → Worker CR → Karmada) across federated Data Plane clusters"
   - "Weighted Redis Cluster Lua rate limiting with 25 ms timeout and replica-scaled local fallback"
 tags:
@@ -39,7 +41,7 @@ draft: false
 
 ## Overview & TL;DR
 
-An end-to-end, multi-tenant **Managed RAG Engine** spanning ingestion orchestration, vector/hybrid indexing, online retrieval (`Retrieve`), and grounded answer synthesis (`RetrieveAndGenerate`). Designed across Control Plane and federated Data Plane Kubernetes clusters, the platform guarantees cross-document snapshot consistency over a shared OpenSearch index without full blue/green reindexing on every sync, while protecting GPU and vector backends with cost-aware rate limiting.
+I built the ingestion, hybrid search and answer generation paths for a multi-tenant RAG platform. PostgreSQL decides which document generations a request can use. OpenSearch finds candidates, and a weighted limiter manages demand on GPU and search backends.
 
 ## Problem Statement & Constraints
 
@@ -77,9 +79,9 @@ flowchart TB
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
 | Cross-document consistency | StateDB `[valid_from, valid_to)` intervals + shared OpenSearch index | Blue/green index per incremental sync | Lightweight visibility validation on reads + modest overfetch during $T_{\text{grace}}$, avoiding full-index rewrites |
-| Publication flag ordering | Promote `is_published=true` *before* StateDB cutover | Flip `is_published` after StateDB cutover | Brief dual-generation candidate overlap during $T_{\text{grace}}$, preventing silent false misses for newly pinned searches |
+| Publication ordering | Promote before cutover and keep old chunks through the grace period | Switch flags exactly at cutover | Both generations compete for candidate slots. Searches can return fewer than K valid passages. |
 | Worker state boundary | Workers exchange S3 Arrow artifacts and commit via `job-controller` RPC | Direct worker DB writes | Extra RPC hop, gaining strict generation + lease epoch fencing and SHA-256 / row-count verification |
-| Rate-limiter failure mode | 25 ms Redis timeout + initial fail-open + replica-scaled local fallback | Hard fail-closed on Redis errors | Approximate cluster-wide quota during brief Redis blips, eliminating limiter-induced search outages |
+| Rate-limiter outage | 25 ms timeout, initial fail-open and local fallback | Reject on Redis errors | Replica-local budgets can exceed the global quota during an outage |
 
 ## Implementation Highlights
 
@@ -89,12 +91,12 @@ flowchart TB
 
 ## Results & Verification
 
-- **Strict read consistency:** Every returned passage strictly matches the request's pinned source revision across candidate validation, replenishment rounds, and `RetrieveAndGenerate`, preserving `503` if validation is unavailable and short-circuiting LLM calls when zero valid passages exist.
+- **Visibility contract.** Return only passages matching the request’s revision for each source. When validation is unavailable and no group can be verified, return `503`. A successful empty search skips generation. To verify a cutover, change two files, delete a third and compare requests pinned before and after publication. Count mixed generations and underfilled results separately.
 - **Fault containment:** Per-part chunking and independent `INDEX` / `PROMOTE` / `PURGE` tasks isolate transient failures to single parts, while `index-reconciler`, `artifact-gc`, and `state-maintenance` enforce bounded background cleanup.
 
 ## Lessons Learned
 
-- **Separate candidate pre-filtering from visibility truth:** Treating OpenSearch's `is_published` strictly as a pre-filter and PostgreSQL intervals as the ACID authority cleanly solved both pre-cutover invisibility and in-flight cutover races.
+- **Separate membership from recall.** The flag controls eligibility for search. PostgreSQL validates returned candidates, but it cannot recover a passage displaced before validation.
 - **Grace period must cover worst-case query lifetimes:** Sizing $T_{\text{grace}} > T_{\text{search\_timeout,max}} + \Delta_{\text{clock\_skew}}$ prevents retiring generations while long-running generation requests are still reading them.
 
 ## References

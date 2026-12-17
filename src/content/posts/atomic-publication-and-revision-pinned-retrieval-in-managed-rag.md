@@ -1,7 +1,8 @@
 ---
 title: "Atomic Source Publication and Revision-Pinned Retrieval in a Managed RAG Engine"
-description: "Designing an event-driven multi-tenant RAG platform with cross-document snapshot consistency over OpenSearch, half-open visibility intervals in PostgreSQL, and cost-aware Redis Cluster rate limiting."
+description: "How PostgreSQL publishes a source revision, how search workers validate OpenSearch hits against it, and how a weighted Redis bucket handles uneven query costs."
 pubDatetime: 2026-12-15T00:00:00Z
+updatedDatetime: 2026-12-17T00:00:00Z
 type: system-design
 tags:
   - rag
@@ -16,7 +17,7 @@ draft: false
 
 Updating a document corpus inside a Retrieval-Augmented Generation (RAG) platform looks simple until two related documents change in the same sync. Suppose a knowledge base updates `policy.pdf` and `faq.pdf` together. If the ingestion pipeline advances each document's active version as soon as its chunks land in OpenSearch, an online query arriving mid-sync can retrieve passages from the **new** `policy.pdf` alongside the **old** `faq.pdf`. Even if both hits are validated in a single database transaction against each document's latest pointer, the result is still a torn read across the sync boundary.
 
-I designed and built this multi-tenant **Managed RAG Engine** end-to-end—covering the Control/Data Plane Kubernetes architecture, federated multi-cluster delivery, event-driven 5-stage ingestion orchestration, model gateways, background maintenance plane, ACID source-level publication over OpenSearch, and cost-aware rate limiting on the online search path. This post walks through the full platform architecture and dives deep into its two hardest distributed-systems challenges: **atomic cross-document publication** and **weighted rate limiting**.
+I built the ingestion and retrieval paths for this multi-tenant service. Two decisions shaped the design. We publish each source sync in one PostgreSQL transaction and check every returned passage against the pinned revision for that source. We also charge requests according to the work they trigger on the retrieval and generation paths.
 
 ## End-to-end platform architecture
 
@@ -97,7 +98,7 @@ Three structural boundaries keep the control and data planes decoupled:
 - **Per-stage autoscaling & federated delivery.** `workload-scheduler` enforces project fairness, execution-class capacity, and dispatch leases (using periodic polling as a fallback if Pulsar wake-up hints are lost), while exporting per-stage desired worker counts to the metric store. **KEDA** reconciles those metrics onto `Worker` CRs, and `worker-operator` updates worker deployments in **Karmada**, which propagates replica changes across Data Plane clusters.
 - **Dedicated provisioning, gateways, and maintenance plane.** `vectordb-operator` reconciles `VectorDBBinding` CRs and provisions physical OpenSearch indexes; `embedding-gateway` and `llm-gateway` centralize model-catalog snapshots, batching, admission control, rate limits, and circuit breaking; and scheduled maintenance jobs (`index-reconciler`, `artifact-gc`, `state-maintenance`) handle physical index audits, kill-switch-guarded S3 reclamation, and PostgreSQL partition/outbox housekeeping. Control Plane and Data Plane clusters each deploy a local `metadata-api` backed by shared MetadataDB for low-latency catalog reads.
 
-## Atomic source publication over OpenSearch
+## Publishing one source revision in PostgreSQL
 
 OpenSearch does not provide multi-document ACID transactions across arbitrary chunks. The alternative—rebuilding an entire blue/green index on every incremental sync—turns small document updates into expensive full-index rewrites.
 
@@ -125,14 +126,14 @@ Unchanged documents require zero rows to be copied or updated at cutover, so com
 
 ### Why promotion must happen before StateDB cutover
 
-Every chunk written to OpenSearch carries `{data_source_id, document_id, generation_id, is_published}`. Here `is_published` is strictly a **best-effort candidate pre-filter** so staged or retired chunks do not crowd Top-K retrieval slots—it is *not* the source of truth for visibility.
+Every chunk carries `{data_source_id, document_id, generation_id, is_published}`. The flag narrows the candidate pool. A true flag alone never authorizes a result, but a false flag can hide a valid hit before validation.
 
 Ordering the OpenSearch flag flip relative to the StateDB transaction is critical:
 
 1. **If new chunks flipped to `is_published=true` *after* StateDB cutover**, a search pinned to Revision `18` would filter on `is_published: true` and silently miss `Gen 108`—and overfetching cannot recover documents excluded by a filter.
 2. **If old chunks flipped to `is_published=false` immediately at cutover**, an in-flight search still pinned to Revision `17` would miss `Gen 101` even though its chunks still exist in the index.
 
-To close both windows while keeping **all OpenSearch calls strictly outside PostgreSQL transactions**, `job-controller` splits `index-worker` work into three durable, idempotent stages:
+To close both windows, `job-controller` schedules indexing, promotion and retirement as separate durable tasks. All OpenSearch calls run outside PostgreSQL transactions. The diagram shows the checks I would require at each boundary, including how to handle a lost commit response.
 
 ```mermaid
 sequenceDiagram
@@ -144,29 +145,37 @@ sequenceDiagram
 
     Note over JC,DB: Sync starts: create STAGING revision 18 (base=17)
     loop Per vector part (INDEX_VECTOR_ARTIFACT)
-        IW->>OS: Bulk upsert chunks (is_published=false)
-        IW->>JC: Commit part completion
+        IW->>OS: Stage chunks with create-only or version-guarded writes
+        OS-->>IW: Per-item bulk results
+        IW->>JC: Commit part only after verifying all items
     end
 
-    Note over JC,DB: Sync barrier: manifest sealed & all changed parts indexed
+    Note over JC,DB: Check all indexed parts against sealed manifest
     JC->>IW: Schedule PROMOTE_GENERATION_INDEX (exact generation_ids)
-    IW->>OS: Set new generation_ids is_published=true & confirm _refresh<br/>(keep old generations is_published=true)
-    IW->>JC: Report promotion searchable
+    IW->>OS: Promote new chunks and refresh affected shards<br/>Keep old generations searchable
+    IW->>JC: Report promotion and refresh results
 
-    alt Promotion confirmed
-        JC->>DB: Single ACID Tx (no OpenSearch calls):<br/>CAS(active_rev == 17) → close [valid_from, 18),<br/>open [18, NULL), set active_revision=18 (starts T_grace)
-    else Failure / cancellation / CAS fence loss
-        JC->>DB: Mark revision 18 FAILED (revision 17 remains active)
-        JC->>IW: Schedule PURGE_GENERATION_INDEX for unpublished staged generations
+    opt All promotions and refreshes confirmed
+        JC->>DB: In one transaction require active_revision=17,<br/>update visibility intervals and set active_revision=18
+        opt Commit response lost
+            JC->>DB: Check revision history and active pointer
+        end
     end
 
-    Note over JC,OS: After cutover + T_grace (> max_search_timeout + clock_skew)
-    JC->>IW: Schedule PURGE_GENERATION_INDEX (old generation_ids)
-    IW->>OS: Delete old generations directly by generation_id
+    alt Publication of revision 18 confirmed
+        Note over JC,OS: Wait for the grace period after cutover
+        JC->>IW: Schedule retirement of generations closed at revision 18
+        IW->>OS: Delete retired generations by generation_id
+    else Publication definitively failed
+        JC->>IW: Purge only confirmed unreferenced staging data
+    else Outcome still uncertain
+        JC->>JC: Defer cleanup and reconcile
+    end
 ```
 
-- **Durability and idempotency:** If `index-worker` flips staged generations to `true` and crashes before acknowledging, re-executing `PROMOTE_GENERATION_INDEX` is idempotent. If promotion succeeds but the subsequent StateDB cutover fails or loses its CAS fence (`active_revision != base_revision`), `job-controller` confirms the revision was never published and schedules `PURGE_GENERATION_INDEX` to remove the orphaned generations.
-- **Direct retirement after `T_grace`:** The grace period $T_{\text{grace}}$ is bounded strictly above the maximum online search deadline plus a clock-skew margin:
+- **Promotion.** Setting a generation’s flag to true twice is idempotent. A delayed staging upsert that writes false after promotion is a different operation. The controller’s lease check only fences controller commits. To close the storage race, use immutable generation-specific chunk IDs with create-only staging or enforce monotonic write versions at the index. Verify existing content on a create conflict. Check [individual bulk results](https://docs.opensearch.org/latest/api-reference/document-apis/bulk/) against the sealed manifest and require a successful refresh on the relevant shards before publication. A refresh cannot repair a failed write.
+- **Ambiguous commit.** If the database response is lost, consult the durable revision history and pointer before cleanup. Another sync may have won the compare-and-swap. Revision 18 might also have committed and already been superseded. Keep any generation referenced by a published interval through its retention window. Leave uncertain cases for reconciliation.
+- **Direct retirement after `T_grace`.** The grace period must exceed the longest allowed search lifetime plus clock skew.
 
 $$
 T_{\text{grace}} > T_{\text{search\_timeout,max}} + \Delta_{\text{clock\_skew}}
@@ -176,7 +185,7 @@ Old generations remain `is_published=true` in OpenSearch and closed `source_docu
 
 ## Revision-pinned retrieval and immutable caching
 
-On the read path, `search-worker` enforces snapshot consistency across both `Retrieve` and `RetrieveAndGenerate`:
+For both `Retrieve` and `RetrieveAndGenerate`, `search-worker` validates each candidate against the revision pinned for its source.
 
 ```mermaid
 sequenceDiagram
@@ -195,7 +204,7 @@ sequenceDiagram
         SW->>Redis: Get (scope, data_source_id, pinned_revision, document_id)
         alt Cache miss
             SW->>JC: BatchGetPublicationState(data_source_id, pinned_revision, [doc_ids])
-            JC-->>SW: Visible generation_id via valid_from <= rev < valid_to
+            JC-->>SW: Visible generation at pinned revision, including open intervals
             SW->>Redis: Cache immutable mapping with bounded TTL
         end
         SW->>SW: Retain hit only on exact generation_id match
@@ -203,9 +212,15 @@ sequenceDiagram
 ```
 
 1. **Pin once at request entry.** A single StateDB-backed RPC resolves `{data_source_id -> pinned_revision}` for every data source in the target RAG. That exact map is reused across every validation batch, replenishment round, Redis lookup, and parent-passage expansion.
-2. **Absorb overlap competition with bounded overfetch.** Between pre-cutover promotion and `cutover + T_grace`, both `Gen 101` and `Gen 108` have `is_published=true`. Searches pinned to Revision `17` keep `Gen 101` and discard `Gen 108`; searches pinned to Revision `18` keep `Gen 108` and discard `Gen 101`. Modest overfetching plus budgeted replenishment absorbs the temporary slot competition while guaranteeing that **every returned hit matches the pinned revision**.
+2. **Validate membership.** A hit must match the exact visible generation, using `valid_from <= $1 AND (valid_to IS NULL OR $1 < valid_to)` for the pinned revision. Each document must have at most one matching interval. A lookup that finds overlapping intervals is ambiguous and must fail validation.
 3. **Zero-invalidation Redis caching.** Because visibility at a published `(scope, data_source_id, revision, document_id)` is **immutable**, cached visibility outcomes never suffer cutover race conditions and need no invalidation hooks—only bounded TTLs.
-4. **Explicit degradation semantics.** If publication validation is unavailable and leaves zero validated passage groups, `search-worker` preserves a `503 Service Unavailable` rather than serving unverified hits. If retrieval succeeds with zero valid passages, `RetrieveAndGenerate` short-circuits with an insufficient-evidence response without invoking the LLM.
+4. **Handle missing results.** If validation is unavailable and no passage group can be verified, return `503`. If only some groups validate, only verified passages are eligible. When retrieval completes without a valid passage, generation short-circuits with insufficient evidence.
+
+### What a pinned revision cannot guarantee
+
+A pinned revision constrains which passages may appear. It cannot guarantee a full Top-K result. Suppose all 20 candidate slots go to the retiring generation. A query pinned to the new revision discards all 20. A valid hit at rank 21 is still missing when the search budget runs out. An empty candidate result therefore says little about the corpus as a whole.
+
+I would test this with a sync that changes both `policy.pdf` and `faq.pdf` and removes `appendix.pdf`. Hold one request open across cutover and start another just after it. The first may return old passages, the second only new or unchanged ones. Track mixed-generation results separately from the fraction of requested slots filled and recall against an index containing only the pinned revision.
 
 ## Cost-aware tiered rate limiting
 
@@ -231,15 +246,21 @@ Single requests whose computed cost exceeds the tier's `capacity` are rejected i
 
 ### Atomic Lua execution with Redis Cluster hash tags
 
-Bucket keys use Redis Cluster hash tags—`rl:tb:{tenant:<tenant_id>}`—ensuring deterministic slot placement and allowing future multi-key extensions under the same tenant without `CROSSSLOT` errors. Refill, deduction, and memory-hygiene `PEXPIRE` (`max(60s, ceil(2 * capacity / refill_rate))`) execute in one round-trip via Lua:
+The key `rl:tb:{tenant:<tenant_id>}` keeps related keys in one Redis Cluster slot. This example reads [Redis server time](https://redis.io/docs/latest/commands/time/) once per script. With a positive capacity and refill rate in tokens per second, the expiry in milliseconds is `max(60000, ceil(2000 * capacity / refill_rate))`. Refill, deduction and expiry run together.
 
-```lua title="ratelimit/token_bucket.lua" {6-8,18-24}
+```lua title="ratelimit/token_bucket.lua"
 local key = KEYS[1]
 local capacity = tonumber(ARGV[1])
 local refill_rate = tonumber(ARGV[2])
-local now_ms = tonumber(ARGV[3])
-local requested = tonumber(ARGV[4])
-local ttl_ms = tonumber(ARGV[5])
+local requested = tonumber(ARGV[3])
+if not capacity or not refill_rate or not requested or
+   capacity <= 0 or refill_rate <= 0 or requested <= 0 then
+    return redis.error_reply("expected positive capacity, rate and cost")
+end
+local ttl_ms = math.max(60000, math.ceil(2000 * capacity / refill_rate))
+local clock = redis.call("TIME")
+local now_ms = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local effective_ms = now_ms
 
 if requested > capacity then
     return {0, 0, -1}
@@ -252,7 +273,8 @@ local last_refill_ms = tonumber(data[2])
 if tokens == nil or last_refill_ms == nil then
     tokens = capacity
 else
-    local elapsed_sec = math.max(0, now_ms - last_refill_ms) / 1000.0
+    effective_ms = math.max(now_ms, last_refill_ms)
+    local elapsed_sec = (effective_ms - last_refill_ms) / 1000.0
     tokens = math.min(capacity, tokens + elapsed_sec * refill_rate)
 end
 
@@ -260,24 +282,27 @@ local allowed, retry_after_ms = 0, 0
 if tokens >= requested then
     tokens = tokens - requested
     allowed = 1
-elseif refill_rate > 0 then
-    retry_after_ms = math.ceil(((requested - tokens) / refill_rate) * 1000.0)
+else
+    retry_after_ms = effective_ms - now_ms +
+        math.ceil((requested - tokens) * 1000 / refill_rate)
 end
 
-redis.call("HSET", key, "tokens", tostring(tokens), "last_refill_ms", tostring(now_ms))
-if ttl_ms > 0 then
-    redis.call("PEXPIRE", key, ttl_ms)
-end
+redis.call("HSET", key, "tokens", tostring(tokens), "last_refill_ms", tostring(effective_ms))
+redis.call("PEXPIRE", key, ttl_ms + effective_ms - now_ms)
 return {allowed, math.floor(tokens), retry_after_ms}
 ```
 
+**Clock regression test.** Drain the bucket at 10,000 ms. If the clock reads 9,000 and then 10,000, neither call should earn tokens. Clamping only the elapsed interval would let the first call move the stored timestamp backward and the second earn the same second again. Keep the prior timestamp through a regression and include the wait for the clock to catch up in both the retry delay and expiry. A forward clock jump can still refill up to capacity.
+
 ### Bounded degradation when Redis stalls
 
-Rate limiting must never turn a Redis blip into a search outage:
+The limiter trades quota precision for availability when Redis is slow.
 
 1. **Strict per-call timeout (25 ms)** with tight Redis client dial/read/write timeouts and `MaxRetries: 1` so stalled shards cannot exhaust HTTP worker goroutines.
 2. **Initial fail-open + timed local fallback.** On the first Redis error or timeout, the limiter allows the in-flight request (preventing false `429` spikes on transient hiccups) and flips the replica into a short fallback window (5 s).
-3. **Replica-scaled in-memory protection.** During the fallback window, requests bypass Redis and evaluate against a per-tenant `golang.org/x/time/rate.Limiter` whose rate and burst are divided by the estimated API replica count (`max(0.5, refill_rate / replicas)`), capping per-request cost to local burst so expensive queries are not permanently deadlocked while degraded.
+3. **Replica-local protection.** During fallback we divide rate and burst by an estimated replica count and apply a minimum rate of 0.5 tokens/s per replica. We clip the charge to the local burst so expensive requests can still run.
+
+The Free tier illustrates the trade-off. Twenty replicas at the rate floor can admit ten units per second against a normal budget of five. A hybrid K=50 query with reranking and generation costs 16 units before clipping. The first fail-open requests and cost clipping can widen the gap further. Independent concurrency limits at the model gateways still matter.
 
 ## Architectural trade-offs
 
@@ -285,10 +310,10 @@ Rate limiting must never turn a Redis blip into a search outage:
 | --- | --- | --- | --- |
 | Publication consistency | StateDB `[valid_from, valid_to)` intervals + shared OpenSearch index | Blue/green index per sync | Extra visibility validation RPC/cache lookup on reads and modest overfetch during $T_{\text{grace}}$, in exchange for incremental indexing without full rewrites |
 | Publication scope | Per data source | RAG-wide barrier across all sources | Heterogeneous sync schedules stay independent; cross-source atomic snapshots require an optional upper barrier |
-| Pre-cutover vs post-cutover flag flip | Promote `is_published=true` *before* StateDB cutover | Flip `is_published` after cutover | Temporary dual-generation candidate competition during overlap, eliminating silent false misses for newly pinned searches |
-| Rate-limiter failure mode | Initial fail-open + local replica-scaled fallback | Hard fail-closed on Redis error | Approximate cluster-wide limit during short Redis outages, eliminating limiter-induced search outages |
+| Flag ordering | Promote before pointer change and delay retirement | Flip flags at cutover | Preserves eligibility across the change but old and new generations compete for candidate slots |
+| Limiter outage | Initial fail-open, then replica-local buckets | Reject on Redis errors | Degraded service can exceed the global budget |
 
 ## What I would evolve next
 
-- **Adaptive overfetch during active cutovers.** Today's static overfetch factor pays a small candidate-expansion cost even when no data source is within a cutover or $T_{\text{grace}}$ window. Exposing a lightweight `has_recent_cutover` bit alongside the pinned revision map lets steady-state queries skip overfetch completely.
-- **Dynamic replica count in fallback mode.** Reading the live ready-replica count from cluster metadata instead of a static `estimatedNodes` parameter keeps degraded-mode local quotas accurate under KEDA/HPA autoscaling bursts.
+- **Adaptive overfetch.** Track overlap from the start of promotion until purge, including failed promotions awaiting cleanup. A recent-cutover flag alone misses those cases.
+- **Track ready replicas.** Refresh the fallback estimate during autoscaling and measure overshoot. Replica counts cannot compensate for uneven traffic, the refill floor or clipped charges.

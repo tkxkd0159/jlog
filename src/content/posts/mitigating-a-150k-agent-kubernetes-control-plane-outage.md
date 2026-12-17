@@ -1,6 +1,6 @@
 ---
 title: "Mitigating a 150,000-Agent Kubernetes Control-Plane Outage"
-description: "Postmortem and architectural lessons from a List/Watch reconnect storm across ~150,000 agents—combining controller-runtime cache scoping, kube-apiserver backpressure, agent self-DDoS suppression, and decoupled fleet topologies."
+description: "How scoped informer caches, fewer retries and jittered reconnects reduced pressure on a Kubernetes control plane serving roughly 150,000 external agents."
 pubDatetime: 2026-12-17T00:00:00Z
 type: engineering-insights
 tags:
@@ -13,34 +13,46 @@ featured: false
 draft: false
 ---
 
-Kubernetes' **List/Watch** model is effortless at a few hundred nodes and brutal at **150,000 agents**. When a transient network blip or control-plane hiccup disconnects a large fleet simultaneously, every agent's informer cache attempts to re-synchronize at the exact same moment. The resulting surge of full `LIST` calls and long-running `WATCH` streams does not merely slow the cluster down—it creates a **positive feedback loop** where the control plane OOMs, drops remaining connections, and forces the entire fleet to reconnect all over again.
+We operated a fleet of roughly **150,000 external host agents** using Kubernetes watches. When control-plane connections dropped, reconnects competed with polling and diagnostic requests. As the API servers ran short of memory, restarts displaced more clients and prolonged the outage.
 
-This post breaks down the root causes we diagnosed during control-plane outages across ~150,000 agents, the client-side and `kube-apiserver` mitigations that stabilized production, and why horizontal growth beyond 150K+ nodes ultimately requires moving agent communication off direct API-server watches.
+The fleet size gives the scale of the deployment. It tells us neither how many Kubernetes nodes were in the cluster nor how many streams disconnected simultaneously. An agent can have several informers. The useful unit for capacity planning is the peak number of restarting watches per API server, together with the volume of data each needs to reload.
 
 ## Anatomy of a List/Watch reconnect storm
 
-Under standard `controller-runtime` defaults, an informer watching a resource issues an initial `LIST` to populate its local in-memory cache, then opens a `WATCH` stream from the returned `resourceVersion`. At small scale, the cost is invisible. Across ~150,000 agents, three hidden amplifiers turn a brief disruption into a sustained outage:
+An informer needs an initial view and a way to follow changes. A disconnected watch can often resume from its last `resourceVersion`. If the version has expired (`410 Gone`), or a restarted process has lost its cache, the client must rebuild that view. A conventional LIST followed by WATCH is one way to do it. See the [Kubernetes API contract](https://kubernetes.io/docs/reference/using-api/api-concepts/) and [client-go v0.34 reflector](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.0/staging/src/k8s.io/client-go/tools/cache/reflector.go).
 
 ```mermaid
 flowchart TB
-    Blip["Transient API Server / Network Disruption"] --> Drop["~150,000 Agents Lose Watch Streams"]
-    Drop --> List["Simultaneous Unfiltered LIST + Re-Watch Surge"]
-    List --> Mem["kube-apiserver CPU & Serialization Memory Spike"]
-    List --> Probes["Non-Essential Agent Probes & Polling Keep Retrying"]
+    Blip["Network disruption or API server restart"] --> Drop["Watch connections drop"]
+    Drop --> Resume{"Usable cache and resourceVersion?"}
+    Resume -->|Yes| Tail["Resume watch"]
+    Resume -->|No| List["Rebuild initial state and watch"]
+    List --> Mem["Serialization and memory pressure"]
+    Tail --> Mem
+    Drop --> Probes["Agent probes and polls keep retrying"]
     Probes --> Mem
     Mem --> OOM["API Server Saturation / OOM / 429 & 5xx Timeouts"]
     OOM --> Drop
 ```
 
 1. **Unfiltered cluster-wide informers.** Default `controller-runtime` caches list and hold *every* object of a watched GroupVersionKind (GVK) in RAM—including heavy metadata (`metadata.managedFields`), large annotations, and objects belonging to unrelated hosts. On the API server side, serializing large `LIST` responses for thousands of concurrent clients multiplies memory allocation dramatically.
-2. **Uncapped long-running watch streams.** Without per-connection bandwidth limits or request isolation, aggressive watchers saturate API server buffers and starve critical system loops.
+2. **Watch fan-out.** Even a successful resume leaves the server maintaining a stream and delivering matching changes. The risk grows with both subscriber count and update rate.
 3. **Self-inflicted agent DDoS during outages.** When API calls began timing out, agents kept firing routine diagnostic probes, status polls, and tight retry loops—pouring extra load onto an already suffocating API server.
+
+The incident established that retries and broad subscriptions amplified pressure. The split between warm resumes and full cache rebuilds is unresolved. To distinguish them in a future incident, I would align watch starts, expired-version responses, LIST bytes, throttling, heap usage and restarts per API server on one timeline. A spike in reconnects alone cannot establish a relist storm.
 
 ## Layer 1: Client-side defense with filtered `controller-runtime` caches
 
-The fastest, highest-leverage fix happened *outside* `kube-apiserver`: stopping managers and agents from asking for objects and fields they never use.
+We first reduced the set of objects agents subscribed to and the amount of metadata they retained locally.
 
-Instead of relying on a cluster-wide default cache, we replaced it with scoped `cache.Options` (`NewCache`) using `ByObject` selectors and `Transform` functions:
+The following example requires a served CRD version whose schema defines `spec.hostName` as a string and declares it [selectable](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/). Custom resource field selectors became stable in Kubernetes 1.32. Include this fragment on the relevant entry under `spec.versions`.
+
+```yaml
+selectableFields:
+  - jsonPath: .spec.hostName
+```
+
+For versions without that support, mirror the host identifier into a suitable label at write time and use a label selector. A client-side field index alone cannot filter server responses.
 
 ```go title="manager/cache_options.go" {5-18}
 mgr, err := ctrl.NewManager(cfg, ctrl.Options{
@@ -68,22 +80,22 @@ mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 
 Why both levers matter:
 
-- **`ByObject` Field & Label selectors** shrink what `kube-apiserver` has to serialize and transmit on every `LIST` and `WATCH` event—turning an $O(\text{fleet})$ payload per agent into an $O(1)$ per-host watch.
-- **`Transform` (`cache.TransformFunc`)** drops `ManagedFields` and unused fields before objects enter the client's local cache, slashing operator heap usage and GC pressure on managers handling thousands of resources.
+- **Server-side selectors** limit the initial response to the objects matching the host and managed labels. If a host owns $m$ instances, the response scales with $m$. The API server can still do additional work to find those matches.
+- **Client-side transform** drops managed fields after transmission. This reduces retained heap and garbage collection pressure. It saves no network bytes.
 - **Direct uncached reads for rare lookups:** For resources read infrequently (such as named `Secret`s), bypassing the informer cache via `mgr.GetAPIReader()` avoids establishing a cluster-wide Secret watch altogether.
 
 ## Layer 2: Defensive `kube-apiserver` backpressure and isolation
 
-Client fixes reduce steady-state and reconnect load, but the control plane still needs hard server-side guardrails so a misbehaving deployment or fleet restart cannot knock it offline:
+Server controls complement the client changes. These are deployment checks for a modern cluster. Their effect depends on the enabled features and configured priority levels.
 
 | Guardrail | Mechanism | What It Protects Against |
 | --- | --- | --- |
-| **`--max-requests-inflight` & `--max-mutating-requests-inflight`** | Bounds concurrent non-mutating (default `400`) and mutating (default `200`) requests in flight | Prevents unbounded request goroutines and memory exhaustion during `LIST` bursts |
-| **`--max-connection-bytes-per-sec`** | Throttles bytes/sec per individual long-running connection (specifically `WATCH` streams; default `0` / unlimited) | Prevents a wave of heavy watch streams from saturating API server network and serialization buffers |
-| **API Priority and Fairness (APF)** | Classifies clients via `FlowSchema` into isolated `PriorityLevelConfiguration` queues (GA in Kubernetes 1.29+) | Ensures custom agent/operator `LIST` bursts queue or receive `429` without starving `kubelet` heartbeats or system controllers |
-| **Watch Bookmarks & WatchList** | Periodic lightweight `resourceVersion` bookmarks + streaming initial lists from the watch cache | Avoids full re-`LIST` on short disconnects (Bookmarks) and keeps initial list memory $O(1)$ instead of monolithic serialization (WatchList) |
+| **Inflight limits** | With [API Priority and Fairness](https://kubernetes.io/docs/concepts/cluster-administration/flow-control/) enabled, the API server sums `--max-requests-inflight` and `--max-mutating-requests-inflight` to set its concurrency budget | The defaults of 400 and 200 give 600 seats in total. Large requests may consume several seats. |
+| **Priority and fairness** | Use `FlowSchema` and `PriorityLevelConfiguration` to separate agent requests from critical traffic | Queue or reject excess demand. Verify classification and seat usage under load. |
+| **Watch bookmarks** | Request progress information even for quiet subscriptions | Can keep the resume position fresh. The server promises no interval or delivery. |
+| **Streaming initial events** | When both client and server support it, initialize the cache through a watch | Avoid a single large LIST response while still transferring and storing the matching objects. |
 
-Tuning `--max-requests-inflight` and `--max-connection-bytes-per-sec` gives the API server an explicit safety valve: shedding excess traffic cleanly with backpressure is infinitely better than accepting every request and crashing into a restart loop.
+One misleading flag is `--max-connection-bytes-per-sec`. In Kubernetes v1.34 the [pod streaming handlers](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.0/pkg/registry/core/pod/rest/subresources.go) use this setting, while the [ordinary watch handler](https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.0/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/watch.go) does not. I would budget watch load using measured event rates, payload sizes and subscriber counts.
 
 ## Layer 3: Breaking the self-inflicted DDoS loop in agents
 
@@ -91,18 +103,16 @@ Hardening the API server only works if clients behave responsibly when it pushes
 
 1. **Suppress non-essential probes during outages.** When control-plane connectivity degrades, agents pause non-critical telemetry polls and periodic status refreshes rather than queueing up redundant retries.
 2. **Emit diagnostic events instead of silent retry loops.** Surfacing explicit degraded-connectivity diagnostics lets operators distinguish *"API server unreachable while workloads stay healthy"* from *"host or database failed"*—avoiding panic-driven restarts that amplify the reconnect storm.
-3. **Jittered exponential backoff on reconnection.** Spreading reconnect attempts across a jittered window prevents synchronized retry waves from hitting the API server at the exact same second after recovery.
+3. **Jittered exponential backoff on reconnection.** Spread reconnect attempts across a window to reduce synchronized retries after recovery.
 
-## Layer 4: Architectural evolution beyond 150K+ nodes
+## Layer 4. Options for a larger agent fleet
 
-Even with filtered caches, APF, Watch Bookmarks, and backoff, **using `kube-apiserver` as a direct message bus for 150,000+ external host agents stretches Kubernetes beyond its sweet spot**. Every agent still terminates TLS, holds an open HTTP/2 stream, and competes for control-plane memory and watch-cache fan-out.
-
-To support horizontal fleet growth beyond 150K+ nodes, we evaluated decoupling host-agent communication from `kube-apiserver` entirely:
+Filtering reduces traffic, but direct subscriptions still consume connection state and require server-side fan-out. We evaluated two ways to move that work behind a bounded set of managers. These were architectural alternatives to the deployed direct-watch topology.
 
 ```mermaid
 flowchart LR
     subgraph Current["Current: Direct API Server Watches"]
-        K1["kube-apiserver"] <-->|"150K+ List/Watch streams"| A1["Host Agents"]
+        K1["kube-apiserver"] <-->|"Scoped watches"| A1["Host Agents"]
     end
 
     subgraph Next["Target: Decoupled Fleet Control Plane"]
@@ -121,7 +131,6 @@ flowchart LR
 
 ## Takeaways
 
-- **Default informers are a scaling trap.** Always configure `controller-runtime` `cache.Options` (`ByObject` selectors + `Transform` stripping `ManagedFields`) before a fleet grows into tens of thousands of resources.
-- **Backpressure beats OOM every time.** Combine `--max-requests-inflight`, `--max-connection-bytes-per-sec`, and APF `FlowSchema` isolation so custom agents can never starve core cluster health.
-- **Teach agents to stay quiet when the control plane hurts.** Suppressing non-essential polling during API errors breaks the retry-storm feedback loop.
-- **Stop treating `kube-apiserver` as a 150K-client pub/sub broker.** Keep Kubernetes as the declarative source of truth for bounded managers, and push fleet-scale fan-out to a dedicated MQ or stateless gateway layer.
+- Scope each watch to its consumer and measure server response size separately from client heap.
+- Keep essential maintenance traffic flowing while routine polls back off. Validate the priority classes with a reconnect load test.
+- Consider a queue or gateway when fan-out dominates. Include message ordering, recovery after disconnects and the operational cost of another service in the decision.

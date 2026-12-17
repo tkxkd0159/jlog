@@ -4,7 +4,7 @@ description: "Reusable OpenStack-based Kubernetes control plane reconciling comp
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Built a reusable OpenStack infrastructure control plane for DBaaS platforms—eliminating manual host onboarding steps (5 → 0), shortening provisioning tails with preallocated port pools, and isolating hung-disk probes from kernel D-state stalls."
+impact: "Automated five manual onboarding steps for DBaaS hosts and moved storage probes out of the monitoring process."
 startDate: "2025-02"
 endDate: "2026-06"
 domains:
@@ -13,16 +13,15 @@ domains:
   - Systems Reliability
 stack:
   - Go
-  - Kubernetes CRDs
-  - controller-runtime
-  - OpenStack (Gophercloud)
-  - Linux / systemd
-  - mTLS
-  - Prometheus & Tempo
+  - Kubernetes
+  - OpenStack
+  - Linux
+  - Prometheus, Loki, Grafana, Tempo
+  - Argo CD
 outcomes:
   - "Standardized zero-touch mTLS host onboarding, eliminating manual setup steps from 5 to 0"
-  - "Reduced burst VM provisioning tail latency via conflict-aware preallocated network port pools"
-  - "Contained kernel D-state hung-disk probes via self-re-exec subprocesses, stdout pipe sentinels, and parent-held flock"
+  - "Added preallocated network port pools with conflict-aware claims for bursts of VM requests"
+  - "Isolated disk probes with child processes and parent-held mountpoint locks"
 tags:
   - kubernetes
   - go
@@ -62,9 +61,9 @@ flowchart TB
 
 | Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
 | --- | --- | --- | --- |
-| Burst port latency | Preallocated ready-port pools with conflict-aware claims and ownership-checked release | Synchronous port creation on every VM request | Small idle IP/port inventory held in warm pools, cutting provisioning tail latency under bursts |
+| Port acquisition | Preallocate ports with conflict-aware claims and ownership-checked release | Create ports synchronously | Idle inventory consumes quota. A pool miss still needs provisioning. |
 | Rolling replacement placement | Departure-aware AZ scoring + persisted scheduling decisions + in-flight group coordination | Steady-state inventory counts only | Extra reservation state tracking, preventing temporary AZ/host concentration mid-replacement |
-| Hung storage detection | Self-re-exec `--probe-write` subprocess (`sudo -n`) + anonymous stdout pipe EOF sentinel + parent-held `flock` | Goroutine-wrapped `write()`/`fsync()` inside agent | Subprocess spawn overhead per check cycle, preventing `D`-state disks from hanging the agent or leaking threads |
+| Hung storage detection | Isolated subprocess, stdout pipe and parent-held mountpoint lock | In-process filesystem probe | Bounds the parent wait. Exclusion relies on the probe retaining the pipe descriptor. |
 | Provider resilience | Shared client reuse + per-client deduplicated token refresh + bounded request rate limits | Uncoordinated per-reconcile re-authentication | Queued backpressure during provider slowdowns, eliminating 401 token-refresh storms |
 
 ## Implementation Highlights
@@ -76,11 +75,11 @@ flowchart TB
 ## Results & Verification
 
 - **Operational automation:** Reduced manual host onboarding setup steps from **5 to 0** while sharing one hardened IaaS control plane across database engines.
-- **Fault-injection & unit verification:** Verified concurrent port-pool claims, orphan recovery after injected post-create crashes, token-refresh deduplication, and `flock` + pipe-sentinel containment across multi-device disk probe tests (`envtest`, Go mocks, and E2E suites).
+- **Failure testing.** Tests cover concurrent claims, post-create crashes, token-refresh deduplication and lock release when the last pipe writer closes. Measuring health-loop delay during a real block-layer stall remains a separate qualification step.
 
 ## Lessons Learned
 
-- **Go contexts cannot cancel blocked kernel I/O:** Any health check exercising real `fsync()` durability must run in an isolated process whose true kernel lifetime is tracked independently of its `sudo` launcher.
+- **Test the launcher contract.** Reaping a launcher does not establish probe exit. Pipe EOF tracks the last writer, so the probe must retain its descriptor for the full storage operation.
 - **Schedule transitions, not just steady states:** Placement policies most often break *during* rolling replacements while old and new VMs coexist.
 
 ## References
