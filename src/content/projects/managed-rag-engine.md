@@ -1,10 +1,10 @@
 ---
 title: "Managed RAG Engine"
-description: "End-to-end design of an event-driven multi-tenant RAG platform with ACID per-source publication revisions over OpenSearch and cost-aware Redis Cluster rate limiting."
+description: "End-to-end architecture and development of an event-driven multi-tenant RAG platform with ACID per-source publication revisions over OpenSearch and cost-aware Redis Cluster rate limiting."
 type: professional
 org: "LINE Plus"
-role: "Lead Architect (End-to-End Design)"
-impact: "Architected an event-driven multi-tenant RAG platform with ACID cross-document snapshot consistency over OpenSearch and cost-aware Redis Cluster rate limiting."
+role: "Lead Software Engineer"
+impact: "Architected and built an event-driven multi-tenant RAG platform end-to-end with ACID cross-document snapshot consistency over OpenSearch and cost-aware Redis Cluster rate limiting."
 startDate: "2026-09"
 endDate: null
 domains:
@@ -50,7 +50,7 @@ An end-to-end, multi-tenant **Managed RAG Engine** spanning ingestion orchestrat
 
 ## Role & Ownership
 
-- **Designed A-to-Z:** Control/Data Plane topology, GitOps/Karmada delivery model, 5-stage fenced ingestion workflow, StateDB atomic publication schema and cutover protocol, revision-pinned retrieval pipeline, model gateways, maintenance plane, and cost-aware rate limiter.
+- **Led architecture & built end-to-end:** Designed and implemented the Control/Data Plane topology, GitOps/Karmada delivery model, 5-stage fenced ingestion workflow, StateDB atomic publication schema and cutover protocol, revision-pinned retrieval pipeline, model gateways, maintenance plane, and cost-aware rate limiter.
 - **Core boundaries owned:** `job-controller` publication authority, `workload-scheduler` admission and KEDA scaling signals, `vectordb-operator` provisioning, and online `search-worker` consistency guarantees.
 
 ## Architecture & Key Decisions

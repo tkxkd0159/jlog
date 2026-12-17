@@ -4,7 +4,7 @@
  * under `socials` so there is a single source of truth.
  */
 export const PROFILE = {
-  name: "Jace (Jaeseung) Lee",
+  name: "Jace (Jaeseung)",
   headline: "Senior Software Engineer",
   focusAreas: [
     "Distributed Systems",

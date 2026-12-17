@@ -3,8 +3,8 @@ title: "Managed MongoDB Platform"
 description: "End-to-end architecture of a multi-tenant Managed MongoDB DBaaS on Kubernetes and cloud VMs with zero-downtime rolling upgrades, sharded-cluster PITR, mTLS/KEK rotation, and OCSP stapling."
 type: professional
 org: "LINE Plus"
-role: "Lead Architect (End-to-End Design)"
-impact: "Designed a managed MongoDB platform A-to-Z with zero-downtime rolling upgrades, sharded-cluster PITR, automated mTLS/KEK rotation, and server-side OCSP stapling cutting K8s TLS bootstrap latency from ~10 s to sub-second."
+role: "Lead Software Engineer"
+impact: "Architected and built a managed MongoDB platform end-to-end with zero-downtime rolling upgrades, sharded-cluster PITR, automated mTLS/KEK rotation, and server-side OCSP stapling cutting K8s TLS bootstrap latency from ~10 s to sub-second."
 startDate: "2025-05"
 endDate: "2026-12"
 domains:
@@ -47,7 +47,7 @@ A multi-tenant **Managed MongoDB DBaaS** running replica sets and sharded cluste
 
 ## Role & Ownership
 
-- **Designed A-to-Z:** Echo REST APIs, Kubernetes CRD schemas and Server-Side Apply ownership model, Go reconciliation controllers, VM-agent control flows, rolling-upgrade and maintenance serialization state machines, mTLS/x509/KEK security lifecycles, sharded-cluster PITR architecture, and OCSP stapling rollout.
+- **Led architecture & built end-to-end:** Designed and implemented Echo REST APIs, Kubernetes CRD schemas and Server-Side Apply ownership model, Go reconciliation controllers, VM-agent control flows, rolling-upgrade and maintenance serialization state machines, mTLS/x509/KEK security lifecycles, sharded-cluster PITR subsystem, and OCSP stapling rollout.
 - **Layered integration:** Consumed the shared OpenStack infrastructure control plane for VM, volume, port-pool, and DNS lifecycle while keeping all MongoDB quorum and topology invariants inside the MongoDB operator.
 
 ## Architecture & Key Decisions
@@ -91,3 +91,4 @@ flowchart LR
 
 - [Designing a Managed MongoDB Platform on Kubernetes and Cloud VMs](/posts/designing-a-managed-mongodb-platform-on-kubernetes/)
 - [Designing Sharded-Cluster Point-in-Time Recovery for Managed MongoDB](/posts/designing-sharded-cluster-pitr-for-managed-mongodb/)
+- [Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/)

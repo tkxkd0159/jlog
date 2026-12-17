@@ -15,7 +15,7 @@ draft: false
 
 Scheduled nightly dumps protect against total cluster loss, not a bad deployment that corrupts orders and payments across multiple shards at 14:32. Point-in-Time Recovery (PITR) for a **single replica set** is already tricky; extending it to a **sharded MongoDB cluster** adds cross-shard logical-time alignment, Config Server Replica Set (CSRS) routing consistency, distributed transaction atomicity, and continuous archiver failover.
 
-This post covers the architecture and correctness invariants behind the sharded-cluster PITR subsystem of the Managed MongoDB platform I designed end-to-end (see [Designing a Managed MongoDB Platform on Kubernetes and Cloud VMs](/posts/designing-a-managed-mongodb-platform-on-kubernetes/) for the broader control-plane, rolling-upgrade, and security architecture), along with a production TLS connection-latency bottleneck resolved via OCSP stapling.
+This post covers the architecture and correctness invariants behind the sharded-cluster PITR subsystem of the Managed MongoDB platform I designed and built end-to-end (see [Designing a Managed MongoDB Platform on Kubernetes and Cloud VMs](/posts/designing-a-managed-mongodb-platform-on-kubernetes/) for the broader control-plane, rolling-upgrade, and security architecture), along with a production TLS connection-latency bottleneck resolved via OCSP stapling.
 
 ## Why naive sharded backups break PITR
 
@@ -134,7 +134,7 @@ Tracing the MongoDB Go Driver connection handshake revealed the root cause:
 2. Private Kubernetes pods blocked outbound egress to the external OCSP responder.
 3. Because a 3-`mongos` sharded cluster opens initial ping and SDAM topology-monitoring connections across multiple goroutines, the driver hit **two sequential 5-second OCSP timeout contexts** before falling back (`5s + 5s ≈ 10s`).
 
-Disabling OCSP verification on clients or punching outbound egress holes from every tenant cluster would weaken revocation hygiene and expand network blast radius. Instead, we deployed **server-side OCSP stapling** across the managed MongoDB fleet: the server periodically fetches and caches the CA-signed OCSP response and staples it directly into the TLS handshake. Client connection latency dropped from **~10 s to sub-second** while preserving strict certificate revocation checking with zero client-side workarounds.
+Disabling OCSP verification on clients or punching outbound egress holes from every tenant cluster would weaken revocation hygiene and expand network blast radius. Instead, we deployed **server-side OCSP stapling** across the managed MongoDB fleet: the server periodically fetches and caches the CA-signed OCSP response and staples it directly into the TLS handshake. Client connection latency dropped from **~10 s to sub-second** while preserving strict certificate revocation checking with zero client-side workarounds. See [Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) for the detailed root-cause breakdown.
 
 ## Verification checklist for production readiness
 

@@ -16,7 +16,7 @@
   date: 2026-12-15
   description: "Fixed SettingsUpdater validation to skip preserved archived.* keys on both transient and persistent update paths, preventing legacy settings left behind after version upgrades or plugin removals from blocking PUT /_cluster/settings requests."
   tags: [opensearch, distributed-systems, java]
-  featured: true
+  featured: false
   draft: false
 
 - id: mongodb-resolve-srv-fqdn
@@ -27,7 +27,7 @@
   date: 2025-12-04
   description: "Replaced heuristic regex suffix checks in MongoDB's DNS SRV resolver with structured multi-level domain validation, normalizing trailing-dot FQDNs and blocking TLD-only suffix matches against DNS SRV redirection."
   tags: [mongodb, dns, security, typescript]
-  featured: true
+  featured: false
   draft: false
 
 - id: finschia-sdk-core
@@ -113,7 +113,7 @@
     - label: "Related Paper"
       url: https://doi.org/10.1016/j.jii.2022.100411
   tags: [patent, blockchain, evm, distributed-systems]
-  featured: true
+  featured: false
   draft: false
 
 - id: paper-ethereum-dapp-offloading

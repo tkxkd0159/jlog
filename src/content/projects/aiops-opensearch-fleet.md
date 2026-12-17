@@ -3,8 +3,8 @@ title: "AIOps for Distributed OpenSearch Fleets"
 description: "End-to-end agent-based investigation and remediation platform separating probabilistic LLM diagnosis from deterministic production execution across managed OpenSearch clusters."
 type: professional
 org: "LINE Plus"
-role: "Lead Architect (End-to-End Design)"
-impact: "Designed an end-to-end AIOps platform combining tiered OpenSearch HCAD/RCF anomaly detection, MWMBR SLO burn-rate alerting, MCP query/mutation boundaries, and revision-bound policy gates."
+role: "Lead Software Engineer"
+impact: "Architected and built an end-to-end AIOps platform combining tiered OpenSearch HCAD/RCF anomaly detection, MWMBR SLO burn-rate alerting, MCP query/mutation boundaries, and revision-bound policy gates."
 startDate: "2026-01"
 endDate: null
 domains:
@@ -29,7 +29,7 @@ tags:
   - distributed-systems
   - observability
   - sre
-featured: false
+featured: true
 draft: false
 ---
 
@@ -45,7 +45,7 @@ An end-to-end **agent-based AIOps platform** designed to automate multi-signal t
 
 ## Role & Ownership
 
-- **Designed A-to-Z:** Three-stage platform architecture (tiered HCAD + MWMBR SLO detection, Kafka CloudEvents correlation with transactional outbox, Orchestrator state machine, Observability MCP read governor, Policy Gate, checkpointed Runbook Executor, Ops MCP effector boundary, and SLO recovery verification).
+- **Led architecture & built end-to-end:** Designed and implemented the three-stage platform (tiered HCAD + MWMBR SLO detection, Kafka CloudEvents correlation with transactional outbox, Orchestrator state machine, Observability MCP read governor, Policy Gate, checkpointed Runbook Executor, Ops MCP effector boundary, and SLO recovery verification).
 
 ## Architecture & Key Decisions
 

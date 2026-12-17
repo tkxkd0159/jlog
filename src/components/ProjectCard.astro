@@ -1,28 +1,43 @@
 ---
 import { formatTimeline, getProjectUrl, type Project } from "@/utils/projects";
 import { toTransitionName } from "@/utils/toTransitionName";
+import { useTranslations } from "@/i18n";
+import config from "@/config";
 
 type Props = {
   variant?: "h2" | "h3";
+  showFeatured?: boolean;
 } & Project;
 
-const { variant: Heading = "h2", id, data } = Astro.props;
-const { title, role, org, impact, domains, startDate, endDate } = data;
+const { variant: Heading = "h2", showFeatured = false, id, data } = Astro.props;
+const { title, role, org, impact, domains, startDate, endDate, featured } =
+  data;
+const locale = Astro.currentLocale ?? config.site.lang;
+const t = useTranslations(locale);
 ---
 
 <li class="my-6">
-  <a
-    href={getProjectUrl(id, Astro.currentLocale)}
-    class:list={[
-      "text-accent inline-block text-lg font-medium",
-      "decoration-dashed underline-offset-4 hover:underline",
-      "focus-visible:no-underline focus-visible:underline-offset-0",
-    ]}
-  >
-    <Heading transition:name={toTransitionName(`project-${id}`)}>
-      {title}
-    </Heading>
-  </a>
+  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+    {
+      showFeatured && featured && (
+        <span class="text-accent border-accent/40 inline-block translate-y-[-0.1em] rounded border px-1.5 py-px text-xs font-medium whitespace-nowrap">
+          {t.home.featured}
+        </span>
+      )
+    }
+    <a
+      href={getProjectUrl(id, Astro.currentLocale)}
+      class:list={[
+        "text-accent inline-block text-lg font-medium",
+        "decoration-dashed underline-offset-4 hover:underline",
+        "focus-visible:no-underline focus-visible:underline-offset-0",
+      ]}
+    >
+      <Heading transition:name={toTransitionName(`project-${id}`)}>
+        {title}
+      </Heading>
+    </a>
+  </div>
   {
     domains.length > 0 && (
       <p class="text-muted-foreground text-sm italic">{domains.join(" · ")}</p>

@@ -19,8 +19,8 @@ import config from "@/config";
 const locale = Astro.currentLocale ?? config.site.lang;
 const t = useTranslations(locale);
 
-// Caps per spec: 2 projects, 3 posts, 3 contributions.
-const featuredProjects = await getFeaturedProjects(2);
+// Featured projects (A-to-Z led systems), 3 selected posts, 3 contributions.
+const featuredProjects = await getFeaturedProjects();
 const selectedPosts = getSelectedPosts(
   await getCollection("posts"),
   config.posts.perIndex

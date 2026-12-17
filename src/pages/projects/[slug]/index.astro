@@ -46,6 +46,7 @@ const {
   impact,
   startDate,
   endDate,
+  featured,
   stack,
   outcomes,
   tags,
@@ -106,6 +107,7 @@ const keyOutcomes = outcomes.length > 0 ? outcomes : [impact];
   <main id="main-content" class="app-layout" data-pagefind-body>
     <p class="text-muted-foreground mb-2 text-sm">
       Case study · {PROJECT_TYPE_LABELS[type]}
+      {featured && ` · ${t.home.featured}`}
     </p>
     <h1
       style={{ viewTransitionName: toTransitionName(`project-${project.id}`) }}

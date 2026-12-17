@@ -16,7 +16,7 @@ draft: false
 
 Operating a single MongoDB replica set by hand is straightforward; operating a multi-tenant Managed MongoDB service—supporting both **replica sets** and **sharded clusters** on cloud VMs across availability zones with zero-downtime upgrades, automated certificate/key rotation, and point-in-time recovery—requires turning every database invariant into a reconciled control-plane state machine.
 
-I designed this Managed MongoDB platform end-to-end: from the tenant-facing REST API and Kubernetes Custom Resource Definitions (CRDs), through the Go reconciliation controllers and VM-local agents, down to rolling-upgrade orchestration, security lifecycles, and continuous recovery integration. This post covers the complete platform architecture; the companion post [Designing Sharded-Cluster Point-in-Time Recovery for Managed MongoDB](/posts/designing-sharded-cluster-pitr-for-managed-mongodb/) dives deep into continuous oplog archiving and cross-shard restore mechanics.
+I designed and built this Managed MongoDB platform end-to-end: from the tenant-facing REST API and Kubernetes Custom Resource Definitions (CRDs), through the Go reconciliation controllers and VM-local agents, down to rolling-upgrade orchestration, security lifecycles, and continuous recovery integration. This post covers the complete platform architecture; the companion post [Designing Sharded-Cluster Point-in-Time Recovery for Managed MongoDB](/posts/designing-sharded-cluster-pitr-for-managed-mongodb/) dives deep into continuous oplog archiving and cross-shard restore mechanics.
 
 ## Core design goals
 
@@ -145,7 +145,7 @@ Security is enforced independently across three layers—transport, stored crede
 
 In private Kubernetes environments where pods lacked outbound internet egress, MongoDB Go driver clients experienced **~10 s initial connection latency** (compared to **~700 ms** locally) against 3-`mongos` sharded clusters. The driver's default active OCSP revocation check hit two sequential 5-second timeout contexts across initial ping and SDAM monitoring connections.
 
-Rather than weakening security by disabling OCSP checks or punching outbound egress holes per tenant, we integrated **server-side OCSP stapling** directly into the Managed MongoDB platform lifecycle—fetching and caching signed OCSP responses server-side and stapling them during the TLS handshake. Initial connection latency dropped from **~10 s to sub-second** with zero client-side configuration changes.
+Rather than weakening security by disabling OCSP checks or punching outbound egress holes per tenant, we integrated **server-side OCSP stapling** directly into the Managed MongoDB platform lifecycle—fetching and caching signed OCSP responses server-side and stapling them during the TLS handshake. Initial connection latency dropped from **~10 s to sub-second** with zero client-side configuration changes. See [Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) for the full SDAM and OCSP soft-fail investigation.
 
 ## Continuous recovery integration and verification
 

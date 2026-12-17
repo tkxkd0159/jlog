@@ -16,7 +16,7 @@ draft: false
 
 Updating a document corpus inside a Retrieval-Augmented Generation (RAG) platform looks simple until two related documents change in the same sync. Suppose a knowledge base updates `policy.pdf` and `faq.pdf` together. If the ingestion pipeline advances each document's active version as soon as its chunks land in OpenSearch, an online query arriving mid-sync can retrieve passages from the **new** `policy.pdf` alongside the **old** `faq.pdf`. Even if both hits are validated in a single database transaction against each document's latest pointer, the result is still a torn read across the sync boundary.
 
-I designed this multi-tenant **Managed RAG Engine** end-to-end—covering the Control/Data Plane Kubernetes architecture, federated multi-cluster delivery, event-driven 5-stage ingestion orchestration, model gateways, background maintenance plane, ACID source-level publication over OpenSearch, and cost-aware rate limiting on the online search path. This post walks through the full platform architecture and dives deep into its two hardest distributed-systems challenges: **atomic cross-document publication** and **weighted rate limiting**.
+I designed and built this multi-tenant **Managed RAG Engine** end-to-end—covering the Control/Data Plane Kubernetes architecture, federated multi-cluster delivery, event-driven 5-stage ingestion orchestration, model gateways, background maintenance plane, ACID source-level publication over OpenSearch, and cost-aware rate limiting on the online search path. This post walks through the full platform architecture and dives deep into its two hardest distributed-systems challenges: **atomic cross-document publication** and **weighted rate limiting**.
 
 ## End-to-end platform architecture
 

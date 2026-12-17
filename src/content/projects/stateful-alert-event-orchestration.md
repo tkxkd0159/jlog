@@ -3,7 +3,7 @@ title: "Stateful Alert Event Orchestration Platform"
 description: "End-to-end Go and PostgreSQL 17 alert routing, gap-free SSE streaming, dispatch-time maintenance silences, incident episode analytics, and idempotent Slack-to-Jira orchestration."
 type: professional
 org: "LINE Plus"
-role: "Lead Architect & Engineer (End-to-End Design)"
+role: "Lead Software Engineer"
 impact: "Eliminated MVCC SSE gaps (0/1,600 missed under 8 concurrent writers), cut hot-table indexes from 10 to 3, and delivered 185 ms 7-dimension analytics over 600K incident episodes."
 startDate: "2026-08"
 endDate: "2026-12"
@@ -34,7 +34,7 @@ tags:
   - go
   - observability
   - sse
-featured: false
+featured: true
 draft: false
 ---
 
@@ -50,7 +50,7 @@ An end-to-end **stateful alert routing and incident orchestration platform** ser
 
 ## Role & Ownership
 
-- **Designed and built A-to-Z:** GitOps multi-cloud pipeline (`vmalert`, Alertmanager, Helm, Argo CD, `vmagent`/Grafana self-observability), mTLS + workload identity + OIDC authentication, Go ingestion/routing/notification/SSE services, PostgreSQL 17 schema and concurrency controls, and verification benchmarks.
+- **Led architecture & built end-to-end:** Designed and implemented the GitOps multi-cloud pipeline (`vmalert`, Alertmanager, Helm, Argo CD, `vmagent`/Grafana self-observability), mTLS + workload identity + OIDC authentication, Go ingestion/routing/notification/SSE services, PostgreSQL 17 schema and concurrency controls, and verification benchmarks.
 
 ## Architecture & Key Decisions
 

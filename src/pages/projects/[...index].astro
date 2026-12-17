@@ -53,6 +53,7 @@ const showGroupHeadings = groups.length > 1;
             {group.projects.map(project => (
               <ProjectCard
                 variant={showGroupHeadings ? "h3" : "h2"}
+                showFeatured
                 {...project}
               />
             ))}

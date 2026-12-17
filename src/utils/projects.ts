@@ -10,11 +10,14 @@ export function projectFilter({ data }: Project) {
 }
 
 /**
- * Ongoing projects first, then by most recent end date, then start date.
- * "YYYY-MM" strings sort lexicographically in date order.
+ * Featured projects first, then ongoing projects, then most recent end date,
+ * then start date. "YYYY-MM" strings sort lexicographically in date order.
  */
 export function sortProjects(projects: Project[]) {
   return [...projects].sort((a, b) => {
+    if (a.data.featured !== b.data.featured) {
+      return a.data.featured ? -1 : 1;
+    }
     const endA = a.data.endDate ?? "9999-12";
     const endB = b.data.endDate ?? "9999-12";
     if (endA !== endB) return endB.localeCompare(endA);
@@ -27,9 +30,10 @@ export async function getSortedProjects() {
   return sortProjects(projects);
 }
 
-export async function getFeaturedProjects(limit = 2) {
+export async function getFeaturedProjects(limit?: number) {
   const projects = await getSortedProjects();
-  return projects.filter(({ data }) => data.featured).slice(0, limit);
+  const featured = projects.filter(({ data }) => data.featured);
+  return limit === undefined ? featured : featured.slice(0, limit);
 }
 
 /** Project ids are file names; slugs are flat (`/projects/[slug]/`). */
