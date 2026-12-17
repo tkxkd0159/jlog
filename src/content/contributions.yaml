@@ -135,10 +135,10 @@
 - id: thesis-dag-energy-trading
   category: publication
   title: "Integrated Energy Trading Platform Combined with DAG-Based Adaptive Distributed Ledger and Smart Grid"
-  url: https://github.com/tkxkd0159/energyDAG
+  url: https://scienceon.kisti.re.kr/srch/selectPORSrchArticle.do?cn=DIKO0016092131
   venue: "Master's Thesis, Korea University"
   date: 2022-02-01
-  description: "Jaeseung Lee. Designed a vertex-based DAG distributed ledger and Proof of Adaptive Authority (PoAA) consensus protocol with IPFS-anchored trading proposals and AMI-backed delivery verification for real-time P2P micro-energy trading (~0.157 s confirmation latency across 20 validator nodes)."
+  description: "Jaeseung Lee. Designed a DAG ledger and Proof of Adaptive Authority protocol to separate trade confirmation from verification of electricity delivery against meter readings. The prototype averaged about 157 ms to confirm a transaction in a simulation with 20 validators."
   tags: [ distributed-systems, consensus, dag, smart-grid ]
   featured: false
   draft: false
@@ -160,12 +160,10 @@
   url: https://github.com/tkxkd0159/UAV-Ejection-System
   venue: "7th International Conference on Next Generation Computing (ICNGC 2020)"
   date: 2020-12-01
-  description: "Jaeseung Lee, Seongjoon Park, and Hwangnam Kim. Designed and flight-tested a modular avionics ejection system and state-based fault detection algorithm (Dutch roll, divergence, stall, and link loss) with compact 28-byte Zigbee telemetry to recover high-cost core electronics via parachute during fixed-wing UAV failures."
+  description: "Jaeseung Lee, Seongjoon Park, and Hwangnam Kim. The paper describes a detachable avionics module that descends by parachute and transmits its location to a ground station. We demonstrated the system in flight in 2018."
   links:
-  - label: "Demo Video"
-    url: https://youtube.com/playlist?list=PLVsE_OuyZRwvuSJ-2Kydu3HX_Iqsn1pvZ
-  - label: "WINE Lab"
-    url: https://wine.korea.ac.kr/publications
+  - label: "2018 Flight Demonstration"
+    url: https://www.youtube.com/watch?v=J0n0Ir-r2Rw
   tags: [ embedded-systems, uav, fault-tolerance ]
   featured: false
   draft: false

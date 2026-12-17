@@ -25,6 +25,10 @@ export default defineConfig({
   site: config.site.url,
   // Matches the spec URLs (/about/, /posts/[slug]/) and keeps canonical URLs consistent.
   trailingSlash: "always",
+  redirects: {
+    "/posts/designing-a-credit-optimized-devsecops-pipeline/":
+      "/posts/devsecops-from-commit-to-production/",
+  },
   integrations: [
     // Must come before mdx(). Appends its rehype plugin to the end of the
     // unified() processor below, i.e. after rehype-katex has already consumed

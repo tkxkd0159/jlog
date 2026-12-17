@@ -1,29 +1,27 @@
 ---
-title: "Enterprise Secret Management Console & BFF"
-description: "A React console and Go backend-for-frontend coordinate multi-step secret edits with optimistic concurrency checks, PostgreSQL locks and targeted cache updates."
+title: "Secret Management Console"
+description: "I built a React console and Go backend for teams to manage versioned secrets across projects, resolve conflicting edits and review deletion history."
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Replaced a browser-extension editing workflow with an authorized console. Editing one row no longer triggered an immediate full-group reload."
+impact: "Engineers can rotate a shared secret without silently overwriting another console edit and see whether the previous version was retired."
 startDate: "2026-09"
 endDate: "2026-12"
 domains:
   - Security Tooling
-  - Backend-for-Frontend
-  - Concurrency & Caching
+  - Concurrency Control
+  - Caching
 stack:
   - Go
-  - React & TypeScript
+  - React
+  - TypeScript
   - PostgreSQL
-  - OIDC & Workload Identity
-  - Vault / Secret Manager
-  - Kubernetes (CSI)
-  - Prometheus, Loki, Grafana, Tempo
-  - Argo CD
+  - OpenID Connect
+  - Kubernetes
 outcomes:
-  - "Eliminated unpacked Chrome-extension secret edits with OIDC + per-project RBAC-enforced Go BFF orchestration"
-  - "Serialized edits per origin and rejected stale versions with HTTP 409"
-  - "Reduced immediate group reloads after an edit from one to zero in browser fixtures"
+  - "Enforced permissions for each operation on a project’s secret groups"
+  - "Rejected stale edits with HTTP 409 and serialized edits and deletions per secret"
+  - "Displayed the saved row without reloading the entire group, even at cache expiry in browser tests"
 tags:
   - security
   - go
@@ -36,50 +34,63 @@ draft: false
 
 ## Overview & TL;DR
 
-I built a React console and Go backend-for-frontend (BFF) that replaced manual extension-based edits. Optimistic concurrency control (OCC) detects stale versions, PostgreSQL locks serialize cooperating writers, and the editing browser patches the changed row for read-your-writes (RYW) behavior.
+Two engineers open the same secret. One rotates it. The other saves a change from a tab that still shows the previous version. The console rejects the second save and asks the engineer to reopen the secret. Without that check, an innocent edit could undo the rotation.
+
+I built the console so teams could create, rotate and delete secrets within their project permissions. The Go backend coordinates each change across a versioned secret manager and PostgreSQL. The React client shows the confirmed result and flags any cleanup that still needs attention.
 
 ## Problem Statement & Constraints
 
-- **Fragile workflow & incomplete deletions:** Engineers previously relied on an unpacked Chrome extension or manual copy-paste to mutate secrets, and dashboard "deletions" only hid rows locally without removing the upstream secret origin.
-- **Non-atomic upstream lifecycle:** Creating, updating, or deleting a secret required multi-step upstream calls (`add` → `activate` → `set-current` → `deactivate` → `DELETE`), exposing race conditions on concurrent edits and ambiguous states when network responses dropped mid-sequence.
-- **Coarse cache invalidation:** Caching entire secret groups as single blobs forced full origin-list and per-secret value refetches on any edit, triggering redundant whole-group `GET`s immediately after every save.
+The secret manager exposed separate operations to add a version, activate it, make it current and retire its predecessor. A timeout could leave the caller unsure which steps had succeeded. Even a successful switch could leave the previous version active.
+
+Deletion had a second requirement. Operators needed to know who had removed a secret and when. The secret manager and the database holding that history could fail independently.
 
 ## Role & Ownership
 
-- **Designed and developed end-to-end feature set:** Corporate OIDC + workload-identity RBAC pipeline in Echo, OCC + PostgreSQL advisory-lock concurrency layer, create/edit/delete partial-failure state machines and audit persistence, split BFF `singleflight` TTL caches, React/TypeScript ETag-aware RYW cache patching, and Go/PostgreSQL/Vitest verification suites.
+I built the React editor and the Go backend. The backend authenticates engineers through OpenID Connect and checks the requested operation against their permissions for the project and secret group. I also implemented the write protocol, deletion history and cache invalidation on both sides of the API.
 
 ## Architecture & Key Decisions
 
 ```mermaid
-flowchart LR
-    UI["React / TypeScript Console<br/>ETag-Aware RYW Cache Patching"] -->|"OIDC Session"| BFF["Go (Echo) BFF<br/>Method-Mapped RBAC"]
-    BFF <--> Cache["Two-Tier TTL Cache + singleflight<br/>Group Membership · Per-Origin Values"]
-    BFF <-->|"Advisory Locks & Deletion Audit"| PG[("PostgreSQL")]
-    BFF -->|"Scoped Service Identity<br/>Ordered Version Lifecycle"| SM["Upstream Secret Manager API"]
+flowchart TD
+    UI["React console"] -->|"User identity and requested change"| API["Go backend"]
+    API -->|"Check action on project and group"| Policy["Access policy"]
+    API -->|"Lock one secret and record deletions"| PG[("PostgreSQL")]
+    API -->|"Project identity"| SM["Versioned secret manager"]
+    API --> Cache["Group membership and individual values"]
 ```
 
-| Decision | Chosen | Alternative Rejected | Trade-Off Accepted |
-| --- | --- | --- | --- |
-| Write concurrency | Reject stale versions and serialize BFF writes with a per-origin PostgreSQL advisory lock | Last-write-wins | Other writers must participate in the same protocol to benefit |
-| Ambiguous edit failures | Stage + activate + swap `current` pointer before deactivating old version; never blind-retry ambiguous `POST`s | Blind HTTP retries on timeout | Surfaces non-fatal cleanup warnings if old-version deactivation fails, avoiding duplicate version corruption |
-| Cache granularity | Split BFF membership vs. per-origin caches (`singleflight` + eviction race guards) + client RYW row patching | Whole-group cache invalidation on edit | Explicit ETag clearing and stale-`304` guards on client, dropping post-edit group reloads from `1` to `0` |
+| Decision | Effect | Limit |
+| --- | --- | --- |
+| Check the user’s permission for each operation, then call the secret manager with a project identity | A team can grant read and write access separately | The backend must enforce the user’s scope on every request |
+| Combine a PostgreSQL advisory lock with an expected version and secret ID | Console replicas serialize writes to one secret and detect stale forms | The lock only coordinates writers that participate in the protocol |
+| Switch the current version before retiring the previous one | A cleanup failure leaves the new version available | Both versions can remain active until cleanup succeeds |
+| Cache group membership separately from each value | Editing a value leaves unrelated entries intact | Old reads can finish after a write and need explicit handling |
 
 ## Implementation Highlights
 
-- **Lost responses and deletion.** After a create timeout, the BFF checks metadata before deciding whether it can recover the new version. Deletion removes the upstream object and then records the audit in PostgreSQL. The BFF retries an audit failure independently.
-- **Crash boundary.** An upstream deletion can succeed just before the process dies. Retrying an insertion in the same process cannot close that gap. A stronger design would persist intent before deletion and have a restartable reconciler verify the outcome before marking the audit complete.
-- **Cache scope.** An eviction generation prevents an old in-flight result from refilling the shared cache. A reader already waiting for that result could still receive it. The immediate read-your-writes behavior applies to the editing browser’s patched row. A cross-client guarantee would also require checking the version before returning a coalesced result.
+**Why both a lock and a version check?** The lock covers a save, but an editor can stay open for hours. Under the lock, the backend checks the current version and the secret ID against the form. It adds the new version, checks the current version again, then activates the new version and makes it current. If retiring the previous version fails, the response reports a successful switch with a cleanup warning.
+
+**A lost response means different things on create and edit.** For a newly created secret with a unique name, the backend can recover a lost response by looking for the sole version. An existing secret can already have many versions. If adding one times out, the backend stops because repeating the request could create another version.
+
+**Deletion spans two systems.** The backend acquires the same lock and inserts an uncommitted audit row to check that the database accepts the write. It then removes the upstream secret, updates the row with the confirmed details and commits. If the commit fails after confirmation, the backend retries the audit insert independently. A unique key makes the retry safe even if the first commit succeeded.
+
+**A slow read can undo a fast write.** The Go backend uses `singleflight` to share one upstream read among simultaneous cache misses. If an edit evicts the entry while that read is running, the backend advances a generation counter and calls `Forget`. The old read can finish for its existing callers, but it cannot refill the cache. New callers start a fresh read.
+
+The browser handles the same race separately. It patches the cached row from the save response, clears the group’s old ETag and ignores late responses to list requests that started before the save.
 
 ## Results & Verification
 
-- **Zero redundant post-edit reloads:** Vitest boundary fixtures at the 120 s TTL edge verified **0 immediate group `GET`s** after edits (down from 1) while preserving normal expiry revalidation.
-- **End-to-end failure testing:** Go HTTP fixture suites, ephemeral PostgreSQL integration tests, and browser smoke tests verified `409` stale-edit rejection, lost-response recovery, ordered deletion, and `singleflight` race protection.
+- Go HTTP tests covered a lost create response, stale edits returning HTTP 409, and the order of version changes during rotation and deletion. PostgreSQL integration tests exercised the deletion history.
+- In a Vitest fixture, the group cache expired at 120 seconds while the form was open. Returning to the list after saving took **zero immediate group requests**, down from one. The next read revalidated the list. With no cached list, the browser fetched it normally.
+- Separate tests completed an older list request after the save with both HTTP 200 and 304. The edited row retained its new value in both cases.
 
 ## Lessons Learned
 
-- **Coalescing without eviction epoch checks reintroduces stale reads:** Whenever `singleflight` fronts a mutable cache, writes must advance an eviction generation so in-flight misses cannot write back outdated values.
-- **Separate availability from cleanup.** Swapping the active pointer first preserves a usable version. Failure to retire the previous version still needs follow-up.
+The editing browser can show the confirmed row immediately. A stronger guarantee across clients would require checking the version before returning a shared read to each caller.
+
+The deletion audit also has a crash window. If the process dies after the upstream deletion and before the database commit, the pending row can roll back. To close that gap, I would persist the intent first and have a restartable worker reconcile it against the secret manager.
 
 ## References
 
-- [About — LINE Plus Experience](/about/)
+- [PostgreSQL advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS)
+- [My work at LINE Plus](/about/#work-experience)

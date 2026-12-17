@@ -33,15 +33,15 @@ I write about the [design decisions, production incidents and experiments](/post
 _Dec 2024 – Present_
 
 - **[Managed RAG](/projects/managed-rag-engine/).** I led development of ingestion and retrieval for a multi-tenant platform. I designed [atomic publication per source](/posts/atomic-publication-and-revision-pinned-retrieval-in-managed-rag/) so a query can use a consistent revision of each source during reindexing.
+- **[AIOps for DBaaS](/projects/aiops-opensearch-fleet/).** I built a system for investigating incidents across managed clusters. I kept paging independent of model availability and [bound each approval to a specific remediation plan](/posts/designing-safe-aiops-for-distributed-opensearch-fleets/).
 - **[Managed MongoDB](/projects/managed-mongodb-platform/).** I led development of the platform, including [quorum-aware upgrades](/posts/designing-a-managed-mongodb-platform-on-kubernetes/) and [point-in-time recovery across shards](/posts/designing-sharded-cluster-pitr-for-managed-mongodb/). I traced a [ten-second connection stall in staging](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) to a network ACL that silently dropped OCSP requests. We enabled server-side stapling so clients could verify certificate status without contacting the responder.
 - **[Managed OpenSearch](/projects/managed-opensearch-platform/).** I built operator workflows for upgrades and snapshot recovery. In my [searchable snapshots evaluation](/posts/migrating-cold-nodes-to-opensearch-searchable-snapshots/), a 1:10 cache-to-data ratio yielded **26–45% lower mean dashboard latency** than the HDD cold tier across three time windows. My fleet model projected **54.4% lower monthly infrastructure costs** for that tier.
-- **[AIOps for OpenSearch](/projects/aiops-opensearch-fleet/).** I built a system for investigating incidents across managed clusters. I kept paging independent of model availability and [bound each approval to a specific remediation plan](/posts/designing-safe-aiops-for-distributed-opensearch-fleets/).
 - **[Managed Redis](/projects/managed-redis-platform/).** I built operators and host agents for Redis Cluster and Sentinel. I automated online resharding, OS upgrades and memory resizing, with replicas updated before primaries.
 - **[Database infrastructure control plane](/projects/cloud-infrastructure-control-plane/).** I built shared Kubernetes controllers for MongoDB, Redis and OpenSearch, automated all five manual host setup steps and [isolated disk probes](/posts/detecting-hung-disks-without-hanging-the-monitoring-agent/). During an [outage on a control plane serving roughly 150,000 agents](/posts/mitigating-a-150k-agent-kubernetes-control-plane-outage/), I found that broad watches and retries amplified the load. We narrowed subscriptions and staggered reconnects.
-- **[Managed GPU platform](/projects/managed-ai-cloud-platform/).** I integrated topology-aware workload admission with Kubernetes and automated node replacement and training recovery from checkpoints.
 - **[Alert orchestration](/projects/stateful-alert-event-orchestration/).** I led development of alert routing and a [resumable incident feed](/posts/gap-free-change-feeds-and-transactional-incident-state-on-postgresql/) that lets dashboards replay changes after a disconnect.
-- **[Secret management console](/projects/secret-management-dashboard/).** I replaced a browser extension with an access-controlled console that checks for conflicting edits and refreshes only the affected data.
-- **[DevSecOps pipeline](/posts/designing-a-credit-optimized-devsecops-pipeline/).** I designed a four-stage delivery pipeline that reserved paid scanning credits for code and dependency checks.
+- **[Managed GPU platform](/projects/managed-ai-cloud-platform/).** I integrated topology-aware workload admission with Kubernetes and automated node replacement and training recovery from checkpoints.
+- **[DevSecOps pipeline](/posts/devsecops-from-commit-to-production/).** I designed a four-stage pipeline that gives developers security feedback on pull requests and alerts operators to unexpected behavior in Kubernetes. I removed duplicate checks from CI and moved longer API tests to a nightly run so deployments didn’t have to wait for them.
+- **[Secret management console](/projects/secret-management-dashboard/).** I built a React console and Go backend so teams could rotate shared secrets without overwriting each other’s changes. The backend checks permissions by project and group, serializes writes with PostgreSQL advisory locks and rejects stale edits.
 
 ### Software Engineer · LINE Next
 
@@ -59,14 +59,11 @@ _Jul 2018 – Aug 2018_
 - Designed underbody structure
 - Designed exterior system such as bumper
 
-
 ### Founder (UAV Engineer) · Stealth Startup
 
-_Jan 2017 – Feb 2018_
+_2017 – 2018_
 
-- Founded AeroBlend to build a blended wing body UAV platform that combined the runway independence of VTOL with the cruise efficiency of CTOL aircraft. 
-- Led airframe design, flight-dynamics modeling, simulation, autopilot integration, PID tuning, and real-world flight testing to improve stability, control performance, and operational range under adverse conditions.
-
+- **[Hybrid flying wing](/projects/hybrid-flying-wing/).** I founded AeroBlend to build an aircraft that could take off vertically and cruise on a fixed wing. I led the airframe design, modeled flight dynamics in MATLAB and adapted ArduPlane for four lift rotors. On the third field test, the aircraft completed an autonomous waypoint loop.
 
 ### Army Tactical Command Information System Operator · Republic of Korea Army (Signal Corps)
 
@@ -78,8 +75,15 @@ _Jan 2014 – Oct 2015_
 - Maintenance and management of thousands of devices within the division
 - In charge of deploying a military-only intranet in times of emergency
 
+## Personal Projects
+
+- **[Measuring blockchain decentralization](/projects/blockchain-decentralization/).** I developed two measures to distinguish who controls block production from where full nodes run. My coauthors and I applied them to Bitcoin and Ethereum and [published the results in *ICT Express*](https://doi.org/10.1016/j.icte.2021.08.008).
+- **[UAV ejection system](/projects/uav-ejection-system/).** I built a detachable avionics module and a ground station to track it if the aircraft lost control. In a flight test, the module landed intact under its own parachute 12 seconds after release.
+
 ## Education
 
 **M.S. in Computer Science**, Korea University, 2021
+
+- **Master’s thesis — [DAG-Based P2P Energy Trading](/projects/dag-energy-trading/).** I designed a distributed ledger and consensus protocol for real-time electricity trading. In a simulation with 20 validators, the prototype confirmed transactions in about 157 ms on average.
 
 **B.S. in Mechanical & Aerospace Engineering**, Konkuk University, 2019

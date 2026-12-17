@@ -140,7 +140,7 @@ Excluding L121 “No Option” almost reconciles some columns, but 3.400 versus 
 
 ## Platform tooling and key management
 
-### [Credit-optimized pipeline](src/content/posts/designing-a-credit-optimized-devsecops-pipeline.md)
+### [DevSecOps pipeline](src/content/posts/devsecops-from-commit-to-production.md)
 
 - **P1 · Public pricing and arithmetic.** At L56, “3.0” credits per target per day amount to 90 credits per 30-day month. The currency conversion at L56 and L88 assumes an unexplained exchange rate and conflicts with the repository’s public-safe pricing rule if it reflects internal terms. Remove currency, identify whether rates are illustrative or public and date the schedule. Explain what counts as a monitored image, active developer or billable target. L16’s linear growth with service count requires a fixed mapping from services to billable artifacts.
 - **P2 · Editorial evidence.** L64 “a classic shift-left anti-pattern” conflates relying exclusively on a late check with retaining an independent backstop. [Git’s hook documentation](https://git-scm.com/docs/githooks) establishes the scope of a local hook. L72 “dramatically lowers false positives”, L94 “did more for developer adoption” and L95 “without leaving runtime blind spots” need either measurements or narrower wording. A normalized cost comparison with developer time, maintenance, duplicate reports and feedback delay would make this a useful procurement retrospective. Drop vendor superlatives and identify what was actually measured.
