@@ -48,7 +48,7 @@ _Dec 2024 – Present_
 _Jan 2022 – Nov 2024_
 
 - **[Kaia Bridge](https://github.com/Finschia/finschia-sdk/pull/1347).** I led development of the bridge, token swap and relayer modules for the Finschia–Klaytn merger.
-- **[Finschia](/projects/finschia-blockchain-protocol/).** I authored [48 merged SDK pull requests](/contributions/#open-source) and developed an internal proposer election algorithm using a verifiable random function to limit how far ahead validators could predict the leader. I fixed [Ostracon and Hermes compatibility issues](/contributions/#open-source), automated two-way transfer tests with Cosmos SDK chains and coordinated the external security audit with CertiK.
+- **[Finschia](/projects/finschia-blockchain-protocol/).** I authored [48 merged SDK pull requests](/contributions/#open-source) and developed an internal proposer election algorithm using a verifiable random function to limit how far ahead validators could predict the leader. I fixed [Ostracon and Hermes compatibility issues](/contributions/#open-source), automated [two-way IBC transfer tests](/posts/how-ibc-verifies-packet-delivery-and-timeouts/) with Cosmos SDK chains and coordinated the external security audit with CertiK.
 - **[Rollkit proof of concept](/posts/designing-a-modular-l2-rollup-on-cosmos-l1/).** I implemented batch publication and state commitments on Finschia for an application-specific rollup.
 - **[DApp Portal](/projects/dapp-portal/).** I designed and built a [multi-tenant signing service](/posts/designing-a-multi-tenant-hd-kms/) that derives collection keys on demand and checks permissions and token revocation on each request. I also built the launchpad contracts for four minting flows.
 

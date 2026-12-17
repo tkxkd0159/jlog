@@ -102,22 +102,6 @@
 # Publications & Patents
 # ---------------------------------------------------------------------------
 
-- id: patent-dapp-fee-reduction
-  category: publication
-  title: "Method of Reducing Smart Contract Fee of DApp"
-  url: https://patents.google.com/patent/US11893579B2/en
-  venue: "US patent 11,893,579 B2 · Application 17/668,748 · KR patent 10-2610011"
-  date: 2024-02-06
-  description: "Co-invented a computation offloading method for DApps. The user pays for a request event and the compute server pays for the resulting on-chain state change."
-  links:
-  - label: "KR grant (application 10-2021-0141288)"
-    url: https://patents.google.com/patent/KR102610011B1/en
-  - label: "Related Paper"
-    url: https://doi.org/10.1016/j.jii.2022.100411
-  tags: [ patent, blockchain, evm, distributed-systems ]
-  featured: false
-  draft: false
-
 - id: paper-ethereum-dapp-offloading
   category: publication
   title: "Efficient Computation Offloading for Ethereum DApps"
@@ -126,6 +110,8 @@
   date: 2023-02-01
   description: "Seongjoon Park, Jaeseung Lee, and Hwangnam Kim. Designed an event-driven off-chain computation offloading architecture and formal EVM gas model that cuts smart-contract gas consumption by up to 83% compared to Oracle-based implementations while bounding user fees to constant event emission."
   links:
+  - label: "KR grant (application 10-2021-0141288)"
+    url: https://patents.google.com/patent/KR102610011B1/en
   - label: "US Patent (11,893,579 B2)"
     url: https://patents.google.com/patent/US11893579B2/en
   tags: [ blockchain, evm, offloading, distributed-systems ]

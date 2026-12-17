@@ -108,5 +108,6 @@ flowchart TB
 ## References
 
 - [Choosing a Tendermint Proposer with a Threshold VRF (reference design)](/posts/vrf-based-proposer-election-in-bft-consensus/)
+- [How IBC Verifies Packet Delivery and Timeouts](/posts/how-ibc-verifies-packet-delivery-and-timeouts/)
 - [Designing a Modular L2 Rollup on a Cosmos-Based L1](/posts/designing-a-modular-l2-rollup-on-cosmos-l1/)
 - [Open Source Contributions](/contributions/#open-source)
