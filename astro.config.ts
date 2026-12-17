@@ -12,6 +12,7 @@ import { rehypeHeadingIds, unified } from "@astrojs/markdown-remark";
 import rehypeCallouts from "rehype-callouts";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+import { remarkBarChart } from "./src/utils/remarkBarChart";
 import { remarkMermaid } from "./src/utils/remarkMermaid";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
 import {
@@ -46,7 +47,7 @@ export default defineConfig({
   markdown: {
     // Shared by .md and .mdx (MDX inherits markdown.processor).
     processor: unified({
-      remarkPlugins: [remarkMath, remarkMermaid],
+      remarkPlugins: [remarkMath, remarkBarChart, remarkMermaid],
       rehypePlugins: [
         rehypeHeadingIds,
         rehypeInlineToc,

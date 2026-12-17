@@ -144,9 +144,9 @@ We rotate transport credentials, stored credentials and backup wrapping keys sep
 | **Stored DB & agent credentials** | **Envelope encryption** (DEKs wrapped by Secret Manager KEKs) | Versioned KEKs allow background DEK rewrapping without invalidating active credentials |
 | **Backup and PITR objects** | Client-side encrypted base backups and log chunks | Record the wrapping key version and keep it usable by the restore service for the retention window, or rewrap and verify every dependent key before retirement |
 
-### Eliminating 10-second TLS bootstrap latency with server-side OCSP stapling
+### Certificate checks in private Kubernetes pods
 
-Against a staging cluster with three routers, our initial Go client connection and ping took about 10 seconds from a private pod and 700 ms locally. Monitoring and the first application checkout each waited on an unreachable responder. After the servers started stapling signed responses, the staging pod averaged under one second without changing tenant configuration. The [OCSP investigation](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) explains the two waits.
+In staging, a new Go client took about ten seconds to connect and complete its first ping from a private pod. A network ACL silently dropped requests to the certificate authority’s OCSP responder. The [handshake trace](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) showed two sequential timeouts, one during discovery and one on the first application connection. We enabled OCSP stapling on the routers so tenant pods could verify signed responses locally without an egress exception.
 
 ## Continuous recovery integration and verification
 

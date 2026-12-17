@@ -4,7 +4,7 @@ description: "Managed MongoDB on cloud VMs with Kubernetes operators, quorum-awa
 type: professional
 org: "LINE Plus"
 role: "Lead Software Engineer"
-impact: "Cut cold client bootstrap from about 10 seconds to under one second in private Kubernetes staging pods with OCSP stapling. Built quorum-aware upgrades and sharded recovery."
+impact: "Automated quorum-aware rolling upgrades and point-in-time recovery across MongoDB shards and config servers."
 startDate: "2025-05"
 endDate: "2026-12"
 domains:
@@ -22,7 +22,7 @@ stack:
 outcomes:
   - "Unified declarative lifecycle for replica sets, sharded clusters, analytics members, and access control"
   - "Cross-shard PITR with majority-committed oplog archiving, fenced writer epochs, and out-of-place restore"
-  - "Reduced staging pod bootstrap time from about 10 seconds to under one second with server-side OCSP stapling"
+  - "Gated rolling upgrades on replication health and deferred feature compatibility changes until the cluster converged"
 tags:
   - mongodb
   - kubernetes
@@ -42,7 +42,7 @@ I built a multi-tenant MongoDB service for replica sets and sharded clusters on 
 
 - **Complex multi-component state:** Sharded clusters combine stateless `mongos` routers, a Config Server Replica Set (CSRS), and multiple data-shard replica sets whose binaries, Feature Compatibility Version (FCV), and routing metadata must converge safely without breaking write majority.
 - **Cross-shard recovery correctness:** Scheduled dumps alone cannot recover from application-level data corruption spanning multiple shards without risking uncommitted primary tails, shard-to-CSRS timestamp skew, or overwriting forensic evidence.
-- **Private-network TLS latency:** Clients connecting from isolated Kubernetes pods experienced ~10 s initial connection latency due to blocked outbound OCSP responder queries during MongoDB Go driver handshakes.
+- **Private-network TLS timeouts.** In staging, a fresh Go client took about ten seconds to connect and complete its first ping. A network ACL silently dropped requests from private pods to the certificate authority’s OCSP responder.
 
 ## Role & Ownership
 
@@ -78,7 +78,7 @@ flowchart LR
 
 ## Results & Verification
 
-- **Staging result.** After the platform adopted OCSP stapling, fresh Go clients in private Kubernetes pods averaged under one second for connect and initial ping against three routers, down from roughly ten seconds.
+- **TLS verification in staging.** The [handshake trace](/posts/debugging-10s-mongodb-tls-bootstrap-latency-with-ocsp-stapling/) showed one OCSP timeout during discovery and another on the first application connection. With stapling enabled, the routers supplied signed responses during TLS and clients could verify them locally under the existing ACL.
 - **Verification scope.** Our integration and end-to-end suites exercise upgrades, rotations and recovery. A stronger recovery drill sets a target on either side of a cross-shard transfer and checks that the restored balances include both effects or neither. A successful backup alone cannot establish that result.
 
 ## Lessons Learned

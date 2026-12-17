@@ -1,6 +1,6 @@
 ---
 title: "Debugging 10-Second MongoDB TLS Bootstrap Latency in Private Kubernetes"
-description: "How blocked outbound OCSP responder egress in private Kubernetes triggered two sequential 5-second soft-fail timeouts in the MongoDB Go driver—and how server-side OCSP stapling cut bootstrap latency from ~10 s to sub-second."
+description: "A network ACL silently dropped OCSP requests from private Kubernetes pods, causing two five-second timeouts before the first MongoDB ping."
 pubDatetime: 2026-12-14T00:00:00Z
 updatedDatetime: 2026-12-17T00:00:00Z
 type: engineering-insights
@@ -14,20 +14,18 @@ featured: false
 draft: false
 ---
 
-A fresh Go client took about ten seconds to reach a staging MongoDB cluster from a private Kubernetes pod. Queries on an established connection took milliseconds. That difference pointed us toward work paid once per socket. The round number suggested a timeout, but it took a handshake trace and a change to server behavior to identify which one.
+A fresh Go client took about ten seconds to connect to a staging MongoDB cluster and complete its first ping from a private Kubernetes pod. Queries on an established connection took milliseconds. We traced the delay to a network access control list (ACL) that silently dropped requests to the certificate authority’s OCSP responder. The client waited twice during TLS setup.
 
-## The symptom: 700 ms locally vs. ~10 s in Kubernetes
+## Why only fresh connections stalled
 
-Clients running inside private Kubernetes pods connected to a managed MongoDB staging sharded cluster fronted by **3 `mongos` routers**. Every fresh client bootstrap (connect + initial `Ping`) showed a stark split:
+We compared fresh Go clients against the same staging cluster with three `mongos` routers. We measured the time from `Connect` through the first `Ping`.
 
-| Client Environment | Average Bootstrap Latency | Outbound Internet Egress |
+| Client environment | Average time to first ping | Access to the OCSP responder |
 | --- | ---: | --- |
 | Developer workstation | **~700 ms** | Allowed |
-| Private Kubernetes pod | **~10,000 ms** | Blocked (silent packet drop) |
+| Private Kubernetes pod | **~10,000 ms** | Network ACL silently dropped requests |
 
-Once connected, steady-state queries over pooled sockets completed in milliseconds. The stall happened strictly during **initial TLS connection establishment**.
-
-## Tracing the 10-second stall: SDAM + OCSP soft-fail
+## Tracing the two network timeouts
 
 The trace showed a wait during discovery and another when the first application connection opened. The critical path explains the duration. Counting sockets alone cannot.
 
@@ -37,31 +35,26 @@ The client starts background server discovery and monitoring (SDAM). In streamin
 
 The [Go driver’s application pools](https://www.mongodb.com/docs/drivers/go/current/connect/connection-options/connection-pools/) open connections on demand by default. A first `Ping` selects a server and needs a connection from **that server’s pool**. Three routers do not imply three application sockets. The total depends on monitoring mode, pool minimums and concurrent operations. Even with parallel monitoring, the first application handshake can sit behind discovery.
 
-### 2. Why blocked OCSP causes two sequential 5-second timeouts
+### 2. How the ACL caused two five-second waits
 
-The server certificates carried an **Authority Information Access (AIA)** extension pointing to the CA's HTTP **OCSP (Online Certificate Status Protocol)** responder URL. Because our `mongos` servers were not yet stapling OCSP responses, the MongoDB Go driver fell back to **active client-side OCSP checking**:
+The server certificate’s Authority Information Access (AIA) extension listed the certificate authority’s HTTP endpoint for the Online Certificate Status Protocol (OCSP). Our routers did not include a signed response in the handshake, so the Go driver tried to contact that endpoint directly. The ACL dropped the packets without returning an error. Each request waited for its own deadline.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant App as Go Client (K8s Pod)
-    participant SDAM as SDAM Monitor Goroutines
-    participant Mongos as 3x mongos (No Stapling)
-    participant FW as Private Egress Firewall
-    participant CA as External CA OCSP Responder
-
-    App->>SDAM: mongo.Connect() (3 mongos seed list)
-    SDAM->>Mongos: Monitoring TLS handshakes can overlap
-    Mongos-->>SDAM: Server Certificate (AIA OCSP URL, no stapled response)
-    SDAM->>FW: HTTP POST OCSP request
-    Note over FW,CA: Egress packets silently dropped (no TCP RST)
-    FW--xSDAM: Timeout after 5 s → Soft-Fail (connection allowed, NOT cached)
-
-    App->>Mongos: After selection, open socket for Ping
-    Mongos-->>App: Server Certificate (still no stapled response)
-    App->>FW: HTTP POST OCSP request
-    FW--xApp: Timeout after 5 s → Soft-Fail (Ping succeeds)
-    Note over App,Mongos: Total bootstrap latency ≈ 5 s + 5 s = ~10 s
+    participant App as Go client
+    participant M as Monitor
+    participant Router as mongos
+    participant ACL as Egress ACL
+    App->>M: Start discovery
+    M->>Router: Open TLS connection
+    Router-->>M: No OCSP staple
+    M-xACL: OCSP request dropped
+    Note over M,Router: After 5 s, discovery continues
+    App->>Router: Open connection for first ping
+    Router-->>App: No OCSP staple
+    App-xACL: OCSP request dropped
+    Note over App,Router: After another 5 s, ping succeeds
 ```
 
 Three details explain why two waits were possible.
@@ -72,13 +65,13 @@ Three details explain why two waits were possible.
 
 ## Evaluating the fixes
 
-Once OCSP verification was confirmed, three remediation options were on the table:
+We considered three ways to handle certificate checks for private pods.
 
-| Option | How It Works | Latency Impact | Security & Operational Trade-Off |
-| --- | --- | --- | --- |
-| **1. Disable client OCSP endpoint checks** (`tlsDisableOCSPEndpointCheck=true`) | Clients still validate stapled responses | Removes the wait for the external responder | Each tenant must update client settings. Without a staple, the client loses this source of revocation status. |
-| **2. Allow egress to CA responders** | Permit tenant pods to reach the required endpoints | Depends on CA and network latency | Adds an external dependency to cold connections |
-| **3. Staple responses on the servers** | Servers fetch signed status responses and include them in TLS | Sub-second in our staging pod | No tenant configuration change. Servers need reliable refresh and expiry monitoring. |
+| Option | Who contacts the responder? | Trade-off |
+| --- | --- | --- |
+| Disable client endpoint checks | The client only checks stapled responses. | Each tenant must change client settings. Without a staple, the client loses this source of revocation status. |
+| Allow egress to CA responders | Each tenant pod can query the responder. | Requires ACL exceptions and adds an external dependency to new connections. |
+| Staple responses on the servers | The routers fetch signed status responses and include them in TLS. | Tenant configuration stays unchanged. Servers need reliable refresh and expiry monitoring. |
 
 We chose **server-side OCSP stapling** for the [managed MongoDB platform](/posts/designing-a-managed-mongodb-platform-on-kubernetes/). We could manage responder access centrally and keep tenant pods isolated.
 
@@ -88,7 +81,7 @@ With the client’s `status_request` extension and server-side stapling enabled,
 
 The driver validates the staple locally. With a usable staple, it can skip the responder round trip. If the server stops stapling, the original delay can return after cache expiry, or a Must-Staple certificate can fail the handshake.
 
-After we enabled stapling, the same staging pod’s average cold bootstrap dropped from **about ten seconds to under one second**. The workstation comparison was a clue. The same-environment change provided stronger evidence.
+We repeated the fresh-client test from the same staging pod with the ACL unchanged. The two timeout delays disappeared with a valid staple. This isolated the cause of the connection stall. Queries on established connections already ran in milliseconds.
 
 ## Quick diagnostic playbook for TLS/OCSP stalls
 

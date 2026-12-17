@@ -24,32 +24,15 @@ The diagram shows the proposed architecture. The prototype includes a dispute de
 
 ```mermaid
 flowchart TB
-    subgraph L2["Application-Specific L2 Rollup (finschia-rdk / Rollkit)"]
-        Seq["Sequencer Full Node<br/>Mempool · Block Manager<br/>token / collection / wasm"]
-        DA_Client["Custom Finschia DA Layer Client"]
-        Prover["Prover / Challenger Node<br/>Re-execution & Fraud Proofs"]
-        Obs["Observer Full Node<br/>State Replication & Query"]
-    end
-
-    subgraph L1["Finschia Layer 1 (Cosmos SDK + Ostracon BFT)"]
-        subgraph L2Mod["L1 L2 Module"]
-            Reg["Rollup Sub-Module<br/>Rollup Registry & Sequencer Binding"]
-            DA["DA Sub-Module<br/>Canonical Chain (CC) · State Commitment Chain (SCC)<br/>Batch Queue & Block Reconstruction"]
-            Settle["Settlement demo<br/>Dispute steps and outcome event"]
-        end
-        IBC["IBC Module (ibc-transfer)<br/>Native FNSA Bridge"]
-    end
-
-    Users["L2 Users / dApps"] -->|"L2 txs (token, collection, wasm)"| Seq
-    Users -->|"Bridge FNSA (ibc-transfer)"| IBC
-    IBC <-->|"Relayed IBC packets and acknowledgments"| Seq
-
-    Seq --> DA_Client
-    DA_Client -->|"Append CC and SCC batches"| DA
-    DA -->|"Retrieve Batch"| Prover
-    DA -->|"Retrieve Batch"| Obs
-    Prover -->|"StartChallenge"| Settle
-    Reg -.->|"Authorized Sequencer Check"| DA
+    Users["Users and dApps"] -->|"L2 transactions"| Seq["Rollkit L2<br/>Sequencer"]
+    Users -->|"Bridge FNSA"| IBC["Finschia L1<br/>IBC transfers"]
+    IBC <-->|"Packets and acknowledgments"| Seq
+    Seq --> Client["Finschia DA client"]
+    Client -->|"Publish batches and commitments"| DA["Finschia L1<br/>CC and SCC"]
+    Reg["L1 rollup registry"] -.->|"Check sequencer"| DA
+    DA -->|"Retrieve batch"| Prover["L2 challenger<br/>Re-execute batch"]
+    DA -->|"Retrieve batch"| Obs["L2 observer<br/>Replicate state"]
+    Prover -->|"StartChallenge"| Settle["L1 settlement demo"]
 ```
 
 ### Component responsibilities

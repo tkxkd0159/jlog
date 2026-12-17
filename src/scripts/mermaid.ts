@@ -30,7 +30,39 @@ function currentTheme(): string {
   return document.documentElement.getAttribute("data-theme") ?? "light";
 }
 
+// Keep the overview in the article, with a scrollable 1:1 view for wide diagrams.
+const diagramSizes = new ResizeObserver(entries => {
+  for (const { target, contentRect } of entries) {
+    const svg = target.querySelector("svg");
+    const button = target.querySelector("button");
+    if (!svg || !button) continue;
+    button.hidden = svg.viewBox.baseVal.width <= contentRect.width;
+    if (button.hidden) target.removeAttribute("data-full-size");
+    button.textContent = target.hasAttribute("data-full-size")
+      ? "Fit to width"
+      : "View full size";
+  }
+});
+
+function enableFullSize(node: HTMLElement) {
+  const svg = node.querySelector("svg");
+  if (!svg) return;
+  svg.style.setProperty("--diagram-width", `${svg.viewBox.baseVal.width}px`);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.hidden = true;
+  button.setAttribute("aria-controls", svg.id);
+  button.addEventListener("click", () => {
+    const full = node.toggleAttribute("data-full-size");
+    button.textContent = full ? "Fit to width" : "View full size";
+    node.scrollTo(0, 0);
+  });
+  node.prepend(button);
+  diagramSizes.observe(node);
+}
+
 async function render(): Promise<void> {
+  diagramSizes.disconnect();
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(SELECTOR));
   if (nodes.length === 0) return;
 
@@ -41,12 +73,21 @@ async function render(): Promise<void> {
       .getPropertyValue("--font-google-sans-code")
       .trim() || "monospace";
 
+  // Mermaid measures text once. A late font swap can push labels outside
+  // their SVG bounds, especially on a first visit.
+  await document.fonts.ready;
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
     theme: theme === "dark" ? "dark" : "neutral",
     darkMode: theme === "dark",
     fontFamily,
+    sequence: {
+      wrap: true,
+      actorFontFamily: fontFamily,
+      noteFontFamily: fontFamily,
+      messageFontFamily: fontFamily,
+    },
     // Mermaid 12 defaults to ELK, a ~1.5 MB chunk (~450 KiB gzip) fetched for
     // every flowchart. dagre is far lighter; opt into ELK per diagram with
     // `---\nconfig:\n  layout: elk\n---` when a graph needs it.
@@ -63,6 +104,7 @@ async function render(): Promise<void> {
       );
       node.innerHTML = svg;
       bindFunctions?.(node);
+      enableFullSize(node);
       node.removeAttribute("data-error");
     } catch (error) {
       // Show the source so a broken diagram is visible, not silently blank.

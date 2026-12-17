@@ -132,9 +132,75 @@
     @apply text-foreground my-6 overflow-x-auto overflow-y-hidden py-1;
   }
 
+  /* Grouped bars use the same scale and column order as the source table. */
+  .bar-chart {
+    @apply text-foreground my-8 rounded-lg border p-3 text-sm tabular-nums sm:p-5;
+    color-scheme: light;
+
+    [data-series="0"] {
+      --series: light-dark(#2266ab, #75baff);
+    }
+    [data-series="1"] {
+      --series: light-dark(#078374, #50d5ba);
+    }
+    [data-series="2"] {
+      --series: light-dark(#b6590e, #ffab5e);
+    }
+    [data-series="3"] {
+      --series: light-dark(#7950b4, #bd9cff);
+    }
+    [data-series="4"] {
+      --series: light-dark(#526071, #b1becf);
+    }
+
+    figcaption {
+      @apply text-base font-semibold opacity-100;
+    }
+
+    .bar-legend {
+      @apply mt-3 flex flex-wrap gap-x-5 gap-y-1;
+
+      span {
+        @apply inline-flex items-center gap-2;
+      }
+
+      span::before {
+        @apply size-3 rounded-xs;
+        content: "";
+        background: var(--series);
+      }
+    }
+
+    .bar-group {
+      @apply mt-4 border-t pt-3;
+
+      [data-series] {
+        @apply mt-1 grid items-center gap-2 sm:gap-4;
+        grid-template-columns: 8ch 1fr 6ch;
+      }
+
+      span:last-child {
+        text-align: end;
+      }
+    }
+
+    .bar-track {
+      @apply bg-muted/60 h-3 rounded-xs;
+
+      span {
+        @apply block h-full rounded-xs;
+        background: var(--series);
+      }
+    }
+  }
+
+  [data-theme="dark"] .bar-chart {
+    color-scheme: dark;
+  }
+
   /* ===== Diagrams: Mermaid (remarkMermaid + src/scripts/mermaid.ts) ===== */
   pre.mermaid {
-    @apply my-8 flex justify-center overflow-x-auto bg-transparent p-0 text-center;
+    @apply my-8 overflow-x-auto bg-transparent p-0;
     /* Hide raw source until rendered; <noscript> in ArticleAssets reveals it. */
     visibility: hidden;
   }
@@ -143,8 +209,20 @@
     visibility: visible;
   }
 
-  pre.mermaid svg {
-    @apply h-auto max-w-full;
+  pre.mermaid > button {
+    @apply bg-background text-accent hover:bg-muted sticky top-0 left-0 z-10 mb-2 rounded border px-3 py-1.5 text-sm;
+  }
+
+  pre.mermaid > svg {
+    @apply mx-auto block h-auto max-w-full;
+  }
+
+  pre.mermaid[data-full-size] {
+    @apply max-h-[80dvh] overflow-auto;
+  }
+
+  pre.mermaid[data-full-size] > svg {
+    min-width: var(--diagram-width);
   }
 
   /* Invalid diagram: show the source with a hint instead of a blank gap. */

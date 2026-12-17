@@ -19,49 +19,32 @@ I wanted to know how much local NVMe a searchable snapshot would need to compete
 
 ## Structural comparison: 6 copies vs. 3 copies + NVMe cache
 
-### Traditional Cold tier (HDD block storage)
+### Cold tier on HDD block storage
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+---
 flowchart TD
-    subgraph OS["OpenSearch Cluster"]
-        HOT["Hot Nodes<br/>(NVMe SSD)"]
-        COLD["Cold Nodes<br/>(Mounted HDD Block Volumes)"]
-    end
-
-    subgraph BLK["HDD Block Storage Cluster (10 HDD Servers, 3-way replication)"]
-        HDD["Replicated HDD Volumes"]
-    end
-
-    HOT -->|"ISM Policy: Hot → Cold"| COLD
-    COLD <-->|"Local-disk mount"| BLK
-    NOTE["Total replication: 6 copies<br/>= 2 (OpenSearch primary + replica) × 3 (block storage)"]
-    BLK --- NOTE
+    Hot["Hot nodes<br/>Local NVMe"] -->|"Index State Management"| Cold["Cold nodes<br/>Primary + replica"]
+    Cold -->|"Mount block volumes"| HDD["HDD block storage<br/>3 copies per volume"]
+    HDD --- Total["2 × 3 = 6 physical copies"]
 ```
 
-### Searchable Snapshots (object storage + NVMe cache)
+### Searchable snapshots on object storage
 
 ```mermaid
+---
+config:
+  flowchart:
+    wrappingWidth: 260
+---
 flowchart TD
-    subgraph OS["OpenSearch Cluster"]
-        HOT["Hot Nodes<br/>(NVMe SSD)"]
-        SS["Searchable Snapshot Nodes<br/>(NVMe File Cache)"]
-    end
-
-    subgraph OBJ["Object Storage (HDD, 3-way replication)"]
-        SNAP["Snapshot Repository"]
-    end
-
-    subgraph CACHE["Cache sizing example for 10 TiB mounted"]
-        C5["1:5 ratio → 2,048 GiB"]
-        C10["1:10 ratio → 1,024 GiB"]
-        C20["1:20 ratio → 512 GiB"]
-    end
-
-    HOT -->|"Snapshot"| SNAP
-    SNAP -->|"Mount as Searchable Index"| SS
-    SS --- CACHE
-    NOTE["Total replication: 3 copies<br/>= 1 (OpenSearch mounted index) × 3 (object storage) + local NVMe cache"]
-    OBJ --- NOTE
+    Hot["Hot nodes<br/>Local NVMe"] -->|"Create snapshot"| Repo["HDD object storage<br/>3 physical copies"]
+    Repo -->|"Mount snapshot"| Nodes["Searchable snapshot nodes<br/>Local NVMe cache"]
+    Nodes --- Cache["Cache for 10 TiB mounted<br/>1:5 → 2,048 GiB<br/>1:10 → 1,024 GiB<br/>1:20 → 512 GiB"]
 ```
 
 ### Failure mode and throughput behavior
@@ -87,27 +70,19 @@ Timing covered the end-to-end response in OpenSearch Dashboards. We varied the t
 
 ### 1. Time window scaling
 
+**SS** stands for searchable snapshots. Each ratio compares local NVMe cache capacity with mounted snapshot data. Hot and Cold are the two reference tiers.
+
 | Time window | Hot | SS 1:5 | SS 1:10 | SS 1:20 | Cold | Latency reduction at 1:10 vs. Cold |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 day | 1.34 s | 2.51 s | 2.57 s | 2.80 s | 3.51 s | 26.8% |
 | 2 days | 1.43 s | 3.51 s | 2.66 s | 4.95 s | 4.84 s | 45.0% |
 | 1 week | 1.77 s | 4.46 s | 4.97 s | 9.02 s | 6.72 s | 26.0% |
 
-Each reduction is `1 − (1:10 latency / cold latency)` for that row. The two-day result also cautions against assuming a larger cache always wins. The 1:5 configuration took 3.51 s against 2.66 s at 1:10.
-
-```mermaid
-xychart-beta
-    title "Average Search Latency by Time Window (seconds, lower is better)"
-    x-axis ["1 Day", "2 Days", "1 Week"]
-    y-axis "Latency (s)" 0 --> 10
-    bar [1.34, 1.43, 1.77]
-    bar [2.51, 3.51, 4.46]
-    bar [2.57, 2.66, 4.97]
-    bar [2.80, 4.95, 9.02]
-    bar [3.51, 4.84, 6.72]
+```bar-chart 10 s
+Average search latency by time window (seconds, lower is better)
 ```
 
-*(Series order left-to-right per window: Hot, SS 1:5, SS 1:10, SS 1:20, Cold.)*
+Each reduction is `1 − (1:10 latency / cold latency)` for that row. The two-day result also cautions against assuming a larger cache always wins. The 1:5 configuration took 3.51 s against 2.66 s at 1:10.
 
 ### 2. Query shapes and a limit on aggregation
 

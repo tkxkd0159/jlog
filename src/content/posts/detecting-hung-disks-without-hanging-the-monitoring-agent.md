@@ -44,32 +44,16 @@ To keep the monitoring agent bounded and responsive even when a disk hangs indef
 
 ```mermaid
 flowchart TB
-    Agent["VM Agent (non-root)<br/>Health-Check Coordinator"]
-
-    subgraph PerDev["Concurrent Per-Device Workers"]
-        Lock["1. Acquire nonblocking flock<br/>(keyed by mountpoint, held by parent)"]
-        Pipe["2. Create anonymous pipe for probe stdout"]
-        Exec["3. Re-exec self via sudo -n<br/>agent --probe-write /mountpoint"]
-        Wait["4. Bound wait: min(5s, ctx.Deadline)"]
-    end
-
-    subgraph Child["Isolated Probe Process (root-scoped)"]
-        Check["Validate invocation and mountpath"]
-        IO["temp file → write(1B) → fsync() → close() → unlink()"]
-    end
-
-    subgraph TimeoutPath["On Timeout (Disk Hung in D State)"]
-        Kill["Kill process group + 2s reap window"]
-        Report["Report timeout after bounded reap wait"]
-        Sentinel["Background waiter retains lock until pipe EOF"]
-    end
-
-    Agent --> Lock --> Pipe --> Exec --> Wait
-    Exec --> Check --> IO
-    Wait -->|"Completed within 5s"| Release["Close pipe and release flock → OK / Error"]
-    Wait -->|"Timed out"| Kill --> Report
-    Kill --> Sentinel
-    Sentinel -->|"No pipe writers remain"| Release2["Release flock"]
+    Agent["Agent starts one worker per device"] --> Lock["Parent takes mountpoint lock and creates stdout pipe"]
+    Lock --> Exec["Launch isolated probe via sudo -n"]
+    Exec --> Check["Child validates mount path"]
+    Check --> IO["Write, fsync, close and unlink test file"]
+    Exec --> Wait{"Probe finished before deadline?"}
+    Wait -->|"Yes"| Done["Close pipe, release lock and report result"]
+    Wait -->|"No"| Kill["Signal process group and allow 2 s for reaping"]
+    Kill --> Report["Report timeout"]
+    Kill --> Sentinel["Background waiter keeps lock"]
+    Sentinel -->|"Pipe EOF"| Release["Release lock"]
 ```
 
 ### 1. Re-execute the agent binary under restricted `sudo -n`
