@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <style>
-    rect { fill: #006cac; }
-    text { fill: #ffffff; }
-    @media (prefers-color-scheme: dark) {
-      rect { fill: #ff6b01; }
-    }
-  </style>
-  <rect width="64" height="64" rx="12" />
-  <text x="32" y="41" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="25" font-weight="700">jsl</text>
+  <rect width="64" height="64" rx="16" fill="#151b35" />
+  <path d="M17 43 32 17 47 43" fill="none" stroke="#7984a8" stroke-width="5" />
+  <path d="M17 43h30" stroke="#61f4c4" stroke-width="6" />
+  <circle cx="32" cy="17" r="7" fill="#ffad79" />
+  <circle cx="32" cy="17" r="3" fill="#151b35" />
+  <g fill="#61f4c4">
+    <circle cx="17" cy="43" r="8" />
+    <circle cx="47" cy="43" r="8" />
+  </g>
 </svg>
