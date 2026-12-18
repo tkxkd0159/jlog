@@ -77,6 +77,7 @@ _Jan 2014 – Oct 2015_
 
 ## Personal Projects
 
+- **[Supernova](/projects/supernova/).** I designed and built a [cross-chain liquid staking protocol](/posts/designing-cross-chain-liquid-staking-for-supernova/) from the Cosmos SDK appchain through two public testnets. The system coordinated staking across more than ten blockchains concurrently. Our team won first place in the Interoperability track at HackAtom Seoul 2022.
 - **[Cosmonaut](/projects/cosmonaut/).** I designed a browser-based course where developers learn CosmWasm by building a spaceship in Rust. The [distributed grader](/posts/designing-a-distributed-rust-execution-platform-for-cosmonaut/) tests each submission on a simulated chain and preserves course progress across worker failures and retries.
 - **[Measuring blockchain decentralization](/projects/blockchain-decentralization/).** I developed two measures to distinguish who controls block production from where full nodes run. My coauthors and I applied them to Bitcoin and Ethereum and [published the results in *ICT Express*](https://doi.org/10.1016/j.icte.2021.08.008).
 - **[UAV ejection system](/projects/uav-ejection-system/).** I built a detachable avionics module and a ground station to track it if the aircraft lost control. In a flight test, the module landed intact under its own parachute 12 seconds after release.
