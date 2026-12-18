@@ -93,4 +93,3 @@ The deletion audit also has a crash window. If the process dies after the upstre
 ## References
 
 - [PostgreSQL advisory locks](https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS)
-- [My work at LINE Plus](/about/#work-experience)

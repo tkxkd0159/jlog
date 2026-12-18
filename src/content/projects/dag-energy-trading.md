@@ -88,5 +88,4 @@ A graph can retain both sides of a partition. It cannot decide which of two buye
 
 ## References
 
-- [energyDAG source code and simulator](https://github.com/tkxkd0159/energyDAG)
 - [Master’s thesis and related publications](/contributions/#publications)

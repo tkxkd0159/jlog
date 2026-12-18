@@ -87,4 +87,3 @@ flowchart LR
 
 - [Evaluating OpenSearch Searchable Snapshots for Cold Audit Logs](/posts/migrating-cold-nodes-to-opensearch-searchable-snapshots/)
 - [Kubernetes Operator Anti-Patterns in Production DBaaS](/posts/kubernetes-operator-anti-patterns-in-production/)
-- [Open Source Contributions](/contributions/#open-source)

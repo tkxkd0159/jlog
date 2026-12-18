@@ -79,6 +79,5 @@ Drawing the boundary around the recoverable electronics changed the whole design
 
 ## References
 
-- [UAV ejection system source code](https://github.com/tkxkd0159/UAV-Ejection-System)
 - [Avionics recovery demonstration, December 2018](https://www.youtube.com/watch?v=J0n0Ir-r2Rw)
-- [Expulsing UAV’s Core-System in Emergency Circumstances](https://wine.korea.ac.kr/publications), ICNGC 2020
+- Expulsing UAV’s Core-System in Emergency Circumstances, ICNGC 2020

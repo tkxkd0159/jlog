@@ -83,4 +83,3 @@ The unit of measurement matters. A machine, a mining pool and an independent ope
 ## References
 
 - [DQ: Two approaches to measure the degree of decentralization of blockchain](https://doi.org/10.1016/j.icte.2021.08.008), *ICT Express* 7(3), 278–282 (2021)
-- [Publication record and coauthors](/contributions/#publications)
