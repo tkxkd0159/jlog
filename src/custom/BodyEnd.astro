@@ -3,3 +3,53 @@
 // or widgets here. This file is yours: AstroPaper never changes it
 // after release.
 ---
+
+<script>
+  import { stripBase } from "@/utils/withBase";
+
+  declare global {
+    interface Window {
+      umami?: { track: (name: string, data: Record<string, string>) => void };
+    }
+  }
+
+  function trackLinkClick(event: MouseEvent) {
+    if (!window.umami || !(event.target instanceof Element)) return;
+
+    const link = event.target.closest<HTMLAnchorElement>("a[href]");
+    if (!link) return;
+
+    const sourcePath = window.location.pathname;
+    const contactMethod = link.dataset.contactMethod;
+    if (contactMethod) {
+      window.umami.track("contact_click", {
+        source_path: sourcePath,
+        method: contactMethod,
+      });
+      return;
+    }
+
+    const source = stripBase(sourcePath);
+    if (source !== "/" && !/^\/about\/?$/.test(source)) return;
+    if (link.origin !== window.location.origin) return;
+    if (!/^\/(projects|posts)\/[^/]+\/?$/.test(stripBase(link.pathname)))
+      return;
+
+    window.umami.track("work_link_click", {
+      source_path: sourcePath,
+      destination_path: link.pathname,
+    });
+  }
+
+  if (import.meta.env.PROD) {
+    // Capture the source before Astro's client router handles navigation.
+    document.addEventListener("click", trackLinkClick, { capture: true });
+    document.addEventListener(
+      "auxclick",
+      event => {
+        if (event.button === 1) trackLinkClick(event);
+      },
+      { capture: true }
+    );
+  }
+</script>

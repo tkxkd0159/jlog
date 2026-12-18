@@ -25,12 +25,14 @@ const links = [
     label: "Email",
     href: social("mail")!.url,
     Icon: IconMail,
+    contactMethod: "email",
   },
   social("linkedin") && {
     label: "LinkedIn",
     href: social("linkedin")!.url,
     Icon: IconLinkedin,
     external: true,
+    contactMethod: "linkedin",
   },
   social("github") && {
     label: "GitHub",
@@ -51,6 +53,9 @@ const links = [
         <li>
           <a
             href={href}
+            data-contact-method={
+              "contactMethod" in rest ? rest.contactMethod : undefined
+            }
             download={"download" in rest ? "" : undefined}
             target={"external" in rest ? "_blank" : undefined}
             rel={"external" in rest ? "noopener noreferrer me" : undefined}

@@ -7,4 +7,19 @@ type Props = {
   title: string;
   description: string;
 };
+
+const productionDomain = Astro.site?.hostname;
 ---
+
+{
+  import.meta.env.PROD && (
+    <script
+      is:inline
+      defer
+      src="https://cloud.umami.is/script.js"
+      data-website-id="58b397ad-42b7-4c04-bcf0-a60261d75f62"
+      data-domains={productionDomain}
+      data-exclude-hash="true"
+    />
+  )
+}
