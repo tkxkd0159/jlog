@@ -1,16 +1,16 @@
 ---
-title: "Managed AI Cloud Platform"
-description: "Managed Kubernetes GPU clusters with Kueue admission, topology-aware placement, GPU health checks, checkpoint recovery and inference routing."
+title: "Managed AI Infrastructure Platform"
+description: "End-to-end Kubernetes AI infrastructure platform uniting RDMA and parallel-storage cluster assembly, topology-aware workload orchestration, tiered inference serving, and an intent-driven developer control plane."
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Automated GPU cluster setup, integrated topology-aware workload admission and connected node replacement to checkpoint-based training recovery."
+impact: "Built a full-stack AI infrastructure platform uniting RDMA/storage cluster assembly, topology-aware training with automated checkpoint recovery, tiered inference serving, and an intent-driven developer control plane."
 startDate: "2026-06"
 endDate: null
 domains:
   - AI Infrastructure
-  - GPU Orchestration
-  - Kubernetes Platforms
+  - Workload Orchestration & Serving
+  - Developer Control Planes
 stack:
   - Kubernetes
   - Kueue
@@ -20,9 +20,9 @@ stack:
   - Prometheus(DCGM), Loki, Grafana, Tempo
   - Argo CD
 outcomes:
-  - "Zero-touch GPU cluster stack assembly spanning K8s control planes, RDMA fabrics, shared parallel storage, and operators"
-  - "Automated GPU health checks, node replacement and checkpoint-based training recovery"
-  - "Progressive-disclosure UX pairing intent-driven SDK/Studio workflows with native CRD and GitOps escape hatches"
+  - "Full-stack cluster assembly spanning Kubernetes control planes, RDMA fabrics, shared parallel storage, operators, and DCGM telemetry"
+  - "Topology-aware Kueue training orchestration with automated Xid/NVLink/RDMA fault isolation, node replacement, and checkpoint resume"
+  - "Tiered L4 and HBM inference serving paired with an intent-driven developer control plane and native CRD/GitOps escape hatches"
 tags:
   - ai-infrastructure
   - kubernetes
@@ -35,7 +35,7 @@ draft: false
 
 ## Overview & TL;DR
 
-A fully managed **Kubernetes-based AI Cluster and Workload Platform** supporting multi-node distributed training, high-throughput LLM/VLM/embedding inference, and interactive GPU development spaces. The platform abstracts Kubernetes, RDMA networking (InfiniBand / RoCE), and parallel file storage behind intent-driven workflows while exposing native Kubernetes CRDs and GitOps hooks as first-class escape hatches.
+Designed and built a **Managed AI Infrastructure Platform** combining four layers into one cohesive system: **full-stack infrastructure** (Kubernetes control planes, InfiniBand/RoCE RDMA fabrics, shared parallel file storage, and DCGM observability), **workload orchestration** (Kueue quota and topology-aware distributed training with automated hardware-fault recovery), **managed serving** (hardware-tiered LLM, VLM, and embedding inference with KV-cache-aware routing), and a **developer control plane** (interactive GPU spaces and intent-driven Studio/CLI/SDK workflows backed by native Kubernetes CRD and GitOps escape hatches).
 
 ## Problem Statement & Constraints
 
@@ -45,21 +45,21 @@ A fully managed **Kubernetes-based AI Cluster and Workload Platform** supporting
 
 ## Role & Ownership
 
-- **Designed and developed** GPU cluster assembly, training and inference workflows, Kueue quota and topology integration, checkpoint recovery, hardware-aware inference routing and scoped access to native Kubernetes resources.
+- **Designed and developed across all four layers:** Automated full-stack cluster assembly (Kubernetes, RDMA, parallel storage, operators, DCGM telemetry), Kueue quota and topology-aware distributed training orchestration with checkpoint-based self-healing, hardware-tiered LLM/embedding inference serving, and the intent-driven developer control plane (Studio/CLI/SDK, interactive spaces, and scoped CRD/GitOps escape hatches).
 
 ## Architecture & Key Decisions
 
 ```mermaid
 flowchart TB
-    Users["ML Engineers (Studio / CLI / SDK)"] -->|"Intent Specs"| Portal["Intent Translation & Control Plane"]
-    Admins["Platform Admins (GitOps / kubectl)"] -->|"Native CRDs (Escape Hatch)"| K8s["Managed GPU Kubernetes Cluster"]
+    Users["ML Engineers (Studio / CLI / SDK)"] -->|"Intent Specs & Dev Spaces"| Portal["Developer Control Plane & Intent Translation"]
+    Admins["Platform Admins (GitOps / kubectl)"] -->|"Native CRDs (Escape Hatch)"| K8s["Managed AI Kubernetes Cluster<br/>(RDMA Fabric · Parallel Storage · DCGM)"]
     Portal --> K8s
 
-    subgraph Runtime["Automated GPU Cluster Runtime"]
+    subgraph Runtime["AI Orchestration & Serving Runtime"]
         Kueue["Kueue admission and topology assignment"]
         Pods["Kubernetes scheduling and pod readiness"]
         Train["Distributed Training<br/>PyTorchJob · FSDP / DeepSpeed · NCCL/RDMA"]
-        Serve["Managed Inference Router<br/>L4 Low-Power Pool · HBM A100/H100/B200 Pool"]
+        Serve["Managed Inference Serving<br/>L4 Low-Power Pool · HBM A100/H100/B200 Pool"]
         Heal["Self-Healing Agents<br/>DCGM / Xid / RDMA Checks → Drain & Auto-Resume"]
     end
 
@@ -77,8 +77,8 @@ flowchart TB
 ## Implementation Highlights
 
 - **Automated goodput recovery:** Background agents monitor GPU Xid faults, NVLink degradation, thermal throttling, RDMA link health, and storage latency—automatically cordoning/replacing faulty nodes and rescheduling training jobs from their latest checkpoint.
-- **Serving.** Model weight caching, GPU partitioning, KV-cache-aware routing and rolling model replacement support the inference pools.
-- **Interactive-to-distributed handoff:** Persistent GPU JupyterLab/VS Code "Spaces" share pre-mounted parallel storage and container runtimes so interactive prototypes promote directly into multi-node training jobs.
+- **Hardware-tiered inference serving:** Model weight caching, GPU partitioning, KV-cache-aware routing, and rolling model replacement sustain high throughput and utilization across L4 and HBM serving pools.
+- **Developer control plane & interactive-to-distributed handoff:** Persistent GPU JupyterLab/VS Code spaces share pre-mounted parallel storage and container runtimes with the Studio/SDK control plane so interactive prototypes promote directly into multi-node training or serving deployments.
 
 ### When the last rank cannot start
 

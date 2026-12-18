@@ -1,10 +1,10 @@
 ---
 title: "Cloud Infrastructure Provisioning Control Plane"
-description: "Reusable OpenStack-based Kubernetes control plane reconciling compute, storage, preallocated port pools, DNS, departure-aware placement, and subprocess-isolated host storage diagnostics."
+description: "Service-agnostic Kubernetes and OpenStack control plane reconciling compute, storage, preallocated port pools, DNS, departure-aware placement, and subprocess-isolated host diagnostics from declarative Custom Resources."
 type: professional
 org: "LINE Plus"
 role: "Senior Software Engineer"
-impact: "Automated five manual onboarding steps for DBaaS hosts and moved storage probes out of the monitoring process."
+impact: "Replaced legacy SSH push provisioning with pull-based zero-touch mTLS host onboarding and drift reconciliation, and moved storage probes out of the monitoring process."
 startDate: "2025-02"
 endDate: "2026-06"
 domains:
@@ -19,7 +19,7 @@ stack:
   - Prometheus, Loki, Grafana, Tempo
   - Argo CD
 outcomes:
-  - "Standardized zero-touch mTLS host onboarding, eliminating manual setup steps from 5 to 0"
+  - "Replaced legacy SSH push provisioning with pull-based mTLS host onboarding and agent-driven drift reconciliation"
   - "Added preallocated network port pools with conflict-aware claims for bursts of VM requests"
   - "Isolated disk probes with child processes and parent-held mountpoint locks"
 tags:
@@ -35,12 +35,12 @@ draft: false
 
 ## Overview & TL;DR
 
-Designed and developed a **reusable cloud infrastructure control plane** on Kubernetes and OpenStack consumed by multiple internal DBaaS platforms (MongoDB, Redis, OpenSearch). By reconciling VMs, block/shared volumes, preallocated network port pools, DNS, load balancers, failure-domain placement, quotas, and host bootstrap behind declarative Kubernetes CRDs, it cleanly decouples cloud IaaS lifecycle mechanics from database-engine operators.
+Designed and developed a **service-agnostic cloud infrastructure control plane** on Kubernetes and OpenStack that provisions and reconciles VMs, block/shared volumes, preallocated network port pools, DNS, load balancers, failure-domain placement, quotas, and host bootstrap from declarative Custom Resources (CRDs). By exposing clean, workload-neutral infrastructure primitives rather than service-coupled logic, it powers multiple internal platforms—including managed MongoDB, Redis, and OpenSearch—and can onboard any new product or service without duplicating IaaS lifecycle code.
 
 ## Problem Statement & Constraints
 
-- **Duplicated IaaS logic & stranded resources:** Embedding raw OpenStack calls inside each database operator duplicated retry logic and leaked orphan VMs, volumes, ports, and DNS records when controllers crashed mid-create.
-- **Provisioning tail spikes & transitional AZ skew:** On-demand network port creation slowed burst VM provisioning, while rolling database node replacements risked stacking surviving replicas in one availability zone if departing VMs were miscounted.
+- **Duplicated IaaS logic & stranded resources:** Embedding raw OpenStack calls inside each product operator duplicated retry logic and leaked orphan VMs, volumes, ports, and DNS records when controllers crashed mid-create.
+- **Provisioning tail spikes & transitional AZ skew:** On-demand network port creation slowed burst VM provisioning, while rolling stateful node replacements risked stacking surviving replicas in one availability zone if departing VMs were miscounted.
 - **Provider API amplification & silent storage hangs:** Concurrent reconcilers refreshing expired OpenStack tokens could trigger auth storms, and in-process disk health checks risked hanging the host monitoring agent indefinitely when block volumes entered Linux uninterruptible I/O sleep (`D` state).
 
 ## Role & Ownership
@@ -51,10 +51,10 @@ Designed and developed a **reusable cloud infrastructure control plane** on Kube
 
 ```mermaid
 flowchart TB
-    Consumers["Consuming DBaaS Operators<br/>(MongoDB · Redis · OpenSearch)"] -->|"Declarative Host / Storage / Network CRs"| K8s["Kubernetes API"]
+    Consumers["Upstream Product & Platform Operators<br/>(Service-Agnostic Consumers)"] -->|"Declarative Host / Storage / Network CRs"| K8s["Kubernetes API"]
     K8s <--> Ctrl["Infrastructure Reconcilers (Go)<br/>Placement · Port Pool · Finalizer Cleanup"]
     Ctrl -->|"Rate-Limited + Deduplicated Auth"| OS["OpenStack APIs<br/>Compute · Block Storage · Network · DNS"]
-    Ctrl <-->|"mTLS + Workload Identity"| Agent["Host Agent (systemd, non-root)<br/>Bootstrap · Collector Mgmt · Health Checks"]
+    Ctrl <-->|"mTLS + SAN / Workload Identity"| Agent["Host Agent (systemd, non-root)<br/>Bootstrap · Drift Reconciliation · Health Checks"]
     Agent -->|"sudo -n --probe-write + Pipe Sentinel + flock"| Disk["Isolated Disk Write/fsync Subprocess"]
     Ctrl --> Obs["Prometheus Metrics · Tempo Stage Traces · Terminal Snapshots"]
 ```
@@ -69,12 +69,15 @@ flowchart TB
 ## Implementation Highlights
 
 - **Retry-safe resource ownership & cleanup:** Finalizers, explicit port-claim ownership checks, storage-detachment verification, and soft-delete retention recover cleanly from lost create responses without accidentally releasing another server's resources.
-- **Stage-aware diagnostics:** Prerequisite-aware Tempo operation traces, bounded terminal snapshots, and known-issue classification distinguish OpenStack API outages, storage-attachment stalls, agent failures, and database readiness—avoiding false VM-death alerts when only the cloud API is degraded.
-- **Zero-touch secure host onboarding:** Automates workload identity issuance, mTLS peer verification, versioned RPM/artifact delivery, systemd unit setup, and CI resource-drift checks.
+- **Stage-aware diagnostics:** Prerequisite-aware Tempo operation traces, bounded terminal snapshots, and known-issue classification distinguish OpenStack API outages, storage-attachment stalls, agent failures, and workload readiness—avoiding false VM-death alerts when only the cloud API is degraded.
+- **Zero-touch secure host onboarding:** Replaced legacy SSH push provisioning with an automated, pull-based bootstrapping and convergence pipeline for newly added VMs:
+  - **Identity & mTLS bootstrapping:** Automates short-lived workload identity issuance and CA trust-bundle distribution, enforcing strict mTLS peer and SAN verification before a host communicates with the control plane.
+  - **Reproducible package & service setup:** Delivers version-pinned RPMs/artifacts and configures standardized systemd units (permissions, restart policies, and runtime flags) for consistent, rollback-safe deployments.
+  - **Agent-based drift reconciliation:** Runs a dedicated reconciliation agent on each VM to continuously compare host resources against desired state and automatically remediate configuration drift.
 
 ## Results & Verification
 
-- **Operational automation:** Reduced manual host onboarding setup steps from **5 to 0** while sharing one hardened IaaS control plane across database engines.
+- **Zero-touch host lifecycle:** Replaced legacy SSH push provisioning with pull-based mTLS onboarding, version-pinned package and systemd delivery, and continuous agent-based drift reconciliation through a single service-agnostic CRD contract shared across managed database fleets (MongoDB, Redis, OpenSearch) and internal services.
 - **Failure testing.** Tests cover concurrent claims, post-create crashes, token-refresh deduplication and lock release when the last pipe writer closes. Measuring health-loop delay during a real block-layer stall remains a separate qualification step.
 
 ## Lessons Learned

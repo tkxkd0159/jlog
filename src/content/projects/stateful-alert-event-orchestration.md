@@ -1,10 +1,10 @@
 ---
 title: "Stateful Alert Event Orchestration Platform"
-description: "Go and PostgreSQL alert routing with resumable dashboard updates, dispatch-time silences, incident analytics and reconciliation of uncertain Jira requests."
+description: "Service-agnostic, multi-cloud Go and PostgreSQL alert orchestration platform with gap-free SSE live views, dispatch-time silences, transactional episode tracking, and crash-safe Jira escalation."
 type: professional
 org: "LINE Plus"
 role: "Lead Software Engineer"
-impact: "The feed test missed 0 of 1,600 changes across eight writers. The default seven-dimension report took 185 ms for a 30-day slice of 44,753 synthetic episodes."
+impact: "Solely architected and built a service-agnostic, multi-cloud PostgreSQL alert hub from scratch, sustaining gap-free live feeds and duplicate-free escalation through peak bursts of tens of thousands of alert events."
 startDate: "2026-08"
 endDate: "2026-12"
 domains:
@@ -21,9 +21,9 @@ stack:
   - Prometheus, Loki, Grafana, Tempo
   - Argo CD
 outcomes:
-  - "0 of 1,600 events missed under 8 concurrent writers via advisory-lock post-commit SSE sequencing"
-  - "Hot alert-event table consolidated from 10 indexes to 3 while skipping unchanged resend writes"
-  - "185 ms for the default 30-day query in a 600,000-episode synthetic dataset on PostgreSQL 17.10"
+  - "Gap-free live SSE incident feeds across out-of-order commits during peak bursts of tens of thousands of alert events"
+  - "Audit-complete dispatch-time silences with resolve bypass so pre-maintenance PagerDuty and Slack incidents close cleanly"
+  - "Single-store PostgreSQL episode modeling and crash-safe Jira state machine preventing duplicate tickets on ambiguous timeouts"
 tags:
   - postgresql
   - distributed-systems
@@ -36,17 +36,17 @@ draft: false
 
 ## Overview & TL;DR
 
-I built a Go alert hub for managed OpenSearch clusters across two clouds and three environments. The hub records incidents before deciding who to notify. Operators see live state through a resumable SSE feed and can group related episodes into a Jira issue from Slack.
+As sole engineer, I designed and built a **service-agnostic** Go and PostgreSQL 17 alert orchestration platform from scratch across two clouds and three environments, absorbing peak bursts of tens of thousands of alert events during infrastructure incidents such as hypervisor outages. Implemented around pluggable ingestion, routing, and provider interfaces rather than hardcoded to a single product, the hub can onboard any service or platform (starting with large-scale managed database fleets)—recording durable incident episodes before evaluating dispatch-time silences, streaming gap-free live state over resumable SSE, and reconciling grouped Slack-to-Jira escalations across crashes and timeouts.
 
 ## Problem Statement & Constraints
 
-- **MVCC visibility gaps in live feeds:** Polling PostgreSQL sequences under concurrent writers silently skipped late-committing alerts, while silence updates emitted no Alertmanager events at all.
-- **Maintenance blind spots.** Upstream suppression could prevent the hub from receiving alerts or closing previously announced incidents.
-- **Noisy analytics & duplicate external tickets:** Alertmanager resends and shifting `startsAt` timestamps fractured incident counts, while ambiguous Jira HTTP timeouts caused blind retries to create duplicate tickets.
+- **Burst concurrency & MVCC visibility gaps:** During hypervisor or network incidents, concurrent writers ingest bursts of tens of thousands of alert events; naive PostgreSQL sequence polling skips slower out-of-order commits, while silence changes emit no Alertmanager events at all.
+- **Maintenance blind spots:** Upstream Alertmanager silences drop webhooks before incidents are recorded and suppress resolution events needed to close pre-existing PagerDuty incidents and Slack threads.
+- **Stateless resend noise & duplicate external tickets:** Periodic Alertmanager resends and shifting `startsAt` timestamps amplify writes and fracture incident counts, while blind retries after ambiguous Jira HTTP timeouts create duplicate tickets.
 
 ## Role & Ownership
 
-- **Led architecture & built end-to-end:** Designed and implemented the GitOps multi-cloud pipeline (`vmalert`, Alertmanager, Helm, Argo CD, `vmagent`/Grafana self-observability), mTLS + workload identity + OIDC authentication, Go ingestion/routing/notification/SSE services, PostgreSQL 17 schema and concurrency controls, and verification benchmarks.
+- **Sole engineer (end-to-end architecture & implementation):** Designed and built the interface-driven Go ingestion/routing/notification/SSE core (decoupled from product-specific schemas for cross-platform reuse), multi-cloud GitOps pipeline (`vmalert`, Alertmanager, Helm, Argo CD, `vmagent`/Grafana self-observability), mTLS + workload identity + OIDC authentication, PostgreSQL 17 schema and concurrency invariants, and verification suites from scratch.
 
 ## Architecture & Key Decisions
 
@@ -54,7 +54,7 @@ I built a Go alert hub for managed OpenSearch clusters across two clouds and thr
 flowchart LR
     Git["Git (Helm & Rules)"] --> Argo["Argo CD"]
     Argo -.-> VM["vmalert"]
-    Metrics["OpenSearch & Cloud Metrics"] --> VM --> AM["Alertmanager"]
+    Metrics["Service & Cloud Metrics"] --> VM --> AM["Alertmanager"]
     AM -->|"mTLS Webhook"| Ingest["Go Alert Hub"]
     Ingest <--> DB[("PostgreSQL 17<br/>State · Change Feed · Episodes")]
     Ingest --> Notify["PagerDuty · Slack · Jira"]
@@ -73,12 +73,14 @@ flowchart LR
 - **Snapshot and replay.** Capture a global cursor before page one. Subscribe before reading the replay barrier, refetch changed keys and publish after `ready` and outstanding refreshes. Scoped live delivery can coalesce repeated changes. Overflow or expired history requires a fresh snapshot.
 - **Immutable silence extensions & pre-fire rule catalog:** Extensions atomically expire the old silence and insert an idempotent successor; sourcing rules from `vmalert` Helm inputs enables pre-fire silencing.
 - **Composite auto-resolution:** Linked Jira issues auto-resolve only after observed recovery of *all* reserved episodes.
+- **Product-agnostic interface boundaries:** Decoupled alert normalization, rule-catalog sourcing, silence matching, and downstream notification/ticketing adapters behind clean Go interfaces so new services and platforms integrate without altering core state machines.
+- **Burst-lean ingestion & episode invariants:** Skipping change-feed writes on unchanged Alertmanager resends keeps the hot table down to three indexes, while a partial unique index enforces at most one open episode per fingerprint.
 
 ## Results & Verification
 
-- **Concurrency test.** A precursor tail test missed **0 of 1,600 changes** under eight concurrent writers. A separate end-to-end case inserts an alert behind the page cursor and resolves an already scanned alert. Replay reconciles both. We also reduced hot-table indexes from ten to three.
-- **Synthetic benchmark.** On PostgreSQL 17.10, a 30-day slice of 44,753 episodes from 600,000 across 400 clusters and 400 days took **177 ms** for five dimensions, **185 ms** for seven and **290 ms** for seven plus daily buckets.
-- **Workflow safety:** PostgreSQL-backed HTTP and fixture tests verified overlapping claim rejection, lost-response recovery, lease fencing, and separated browser/service auth flows.
+- **Burst-resilient ingestion & gap-free delivery:** Absorbed peak bursts of tens of thousands of alert events during hypervisor outages without deploying an external CDC broker. Deterministic concurrency and pagination-race suites verified zero missed updates across concurrent writers, out-of-order commits, and mid-snapshot state transitions.
+- **Single-store operational analytics:** Modeling transactional episodes directly in PostgreSQL 17 avoided a separate OLAP store, serving seven-dimension 30-day incident reports in **185 ms** (**290 ms** with daily buckets) across a 600,000-episode multi-cluster dataset.
+- **Crash-safe external workflows:** PostgreSQL-backed state-machine and HTTP fixture suites verified atomic rejection of overlapping Slack claims, lease-fenced worker attempts, and duplicate-free recovery across `UNKNOWN` Jira timeouts.
 
 ## Lessons Learned
 

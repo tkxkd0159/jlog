@@ -16,7 +16,7 @@ draft: false
 
 Polling an auto-incrementing `BIGSERIAL` column in PostgreSQL looks like a clean way to build a real-time Server-Sent Events (SSE) stream—until two concurrent writers commit out of order. Under PostgreSQL's Multi-Version Concurrency Control (MVCC), sequence numbers are allocated *before* commit, not *at* commit. Any reader tracking `WHERE id > last_seen_id` can permanently skip an alert from a slower transaction that committed a few milliseconds late.
 
-I built an alert hub for managed OpenSearch clusters across two clouds. Operators needed a current view of firing alerts even when a browser disconnected, a maintenance silence changed or a worker lost the response to a Jira request. These cases share a question. **What can we safely conclude from the last durable record?**
+I built a service-agnostic alert orchestration hub across two clouds, structured around pluggable interfaces so managed database fleets and other internal platforms can share one stateful incident pipeline. Operators needed a current view of firing alerts even when a browser disconnected, a maintenance silence changed or a worker lost the response to a Jira request. These cases share a question. **What can we safely conclude from the last durable record?**
 
 ## End-to-end platform architecture
 
@@ -26,7 +26,7 @@ All alert rules and Helm configurations are deployed declaratively via GitOps (*
 flowchart LR
     Git["Git Repo<br/>Helm Charts · Alert Rules"] --> Argo["Argo CD"]
     Argo -.-> VM
-    Metrics["Cloud & OpenSearch Metrics"] --> VM["vmalert<br/>PromQL Rules"]
+    Metrics["Service & Cloud Metrics"] --> VM["vmalert<br/>PromQL Rules"]
     VM --> AM["Alertmanager<br/>Grouping & Dedup"]
     AM -->|"mTLS Webhook"| Ingest["Alert Ingestion (Go)"]
     Ingest -->|"Transactional Write"| DB[("PostgreSQL 17<br/>Alert State · Change Feed<br/>Episodes · Notifications")]

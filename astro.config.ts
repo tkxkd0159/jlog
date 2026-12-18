@@ -29,6 +29,8 @@ export default defineConfig({
   redirects: {
     "/posts/designing-a-credit-optimized-devsecops-pipeline/":
       "/posts/devsecops-from-commit-to-production/",
+    "/projects/managed-ai-cloud-platform/":
+      "/projects/managed-ai-infrastructure-platform/",
   },
   integrations: [
     // Must come before mdx(). Appends its rehype plugin to the end of the

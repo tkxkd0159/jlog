@@ -102,5 +102,5 @@ For example, a 10% setting on a resale of 100 units quotes 10 units to the creat
 - **Make route authentication impossible to forget:** Reflection/resource-driven route tests catch missing auth interceptors before code review ever starts.
 
 ## References
-
+- [LINE MiniDapps](https://www.kaia.io/mini-dapps)
 - [Designing a Multi-Tenant HD-KMS with Vault Transit and Scoped JWTs](/posts/designing-a-multi-tenant-hd-kms/)
