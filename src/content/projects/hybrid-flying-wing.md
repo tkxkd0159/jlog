@@ -90,5 +90,3 @@ Static margin answered whether the wing initially tended to return toward equili
 ## References
 
 - [Flight test videos](https://www.youtube.com/playlist?list=PLVsE_OuyZRwuUPgHcmrNcrCDu61nC8pMe)
-- [Flight dynamics models in MATLAB](https://github.com/tkxkd0159/aerospace/tree/master/Flight%20dynamics)
-- [UAV ejection system for emergency avionics recovery](/projects/uav-ejection-system/)
